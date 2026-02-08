@@ -60,6 +60,7 @@ export const AVAILABLE_PERMISSIONS = {
   // Reportes
   "reports.view": "Ver reportes",
   "reports.export": "Exportar reportes",
+// <<<<<<< HEAD
   "reports.advanced": "Acceso a reportes avanzados",
 
   // Configuración
@@ -76,6 +77,33 @@ export const AVAILABLE_PERMISSIONS = {
   "users.edit": "Editar usuarios",
   "users.delete": "Eliminar usuarios",
   "users.manage_access": "Gestionar accesos de usuarios",
+// =======
+  "reports.attendance": "Ver reportes de asistencia",
+  "reports.payroll": "Ver reportes de nómina",
+  "reports.vacations": "Ver reportes de vacaciones",
+  "reports.employees": "Ver reportes de empleados",
+
+  // Centros de Costo
+  "cost_centers.view": "Ver centros de costo",
+  "cost_centers.create": "Crear centros de costo",
+  "cost_centers.edit": "Editar centros de costo",
+  "cost_centers.delete": "Eliminar centros de costo",
+  "cost_centers.assign": "Asignar centros de costo",
+  "cost_centers.view_amounts": "Ver montos de centros de costo",
+
+  // Planillas
+  "payroll.view_amounts": "Ver montos en planillas",
+  "payroll.view_department": "Ver planillas del departamento",
+
+  // Contratos
+  "contracts.view": "Ver contratos",
+  "contracts.view_amounts": "Ver montos de contratos",
+  "contracts.create": "Crear contratos",
+  "contracts.edit": "Editar contratos",
+  "contracts.delete": "Eliminar contratos",
+
+  // Administración
+// >>>>>>> main
   "roles.view": "Ver roles",
   "roles.create": "Crear roles",
   "roles.edit": "Editar roles",
@@ -258,12 +286,14 @@ const getBasicPermissionsByRole = (role) => {
       "employees.view", "employees.edit", "employees.create", "employees.delete", "employees.import",
       "attendance.view_all", "attendance.edit", "attendance.approve_incidents", "attendance.manage",
       "vacations.view_all", "vacations.approve", "vacations.manage",
-      "payroll.view_all", "payroll.edit", "payroll.create", "payroll.delete",
+      "payroll.view_all", "payroll.view_amounts", "payroll.edit", "payroll.create", "payroll.delete",
       "certificates.view_all", "certificates.approve", "certificates.create",
       "schedules.view", "schedules.edit", "schedules.create",
       "holidays.view", "holidays.manage",
       "reports.view", "reports.export",
       "roles.view", "roles.manage",
+      "cost_centers.view", "cost_centers.create", "cost_centers.edit", "cost_centers.assign", "cost_centers.view_amounts",
+      "contracts.view", "contracts.view_amounts", "contracts.create", "contracts.edit",
     ],
     hr_readonly: [
       "employees.view",
