@@ -329,7 +329,9 @@ export default function HolidayManagement() {
   };
 
   const holidaysByMonth = holidays.reduce((acc, holiday) => {
-    const month = format(parseDateLima(holiday.date), "MMMM", { locale: es });
+    const parsedDate = parseDateLima(holiday.date);
+    if (!parsedDate || isNaN(parsedDate.getTime())) return acc; // skip invalid dates
+    const month = format(parsedDate, "MMMM", { locale: es });
     if (!acc[month]) acc[month] = [];
     acc[month].push(holiday);
     return acc;
