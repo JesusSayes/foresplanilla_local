@@ -12,7 +12,8 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { createPageUrl } from "../utils";
-import { format } from "date-fns";
+// import { format } from "date-fns";
+import { formatSafe as format } from "@/utils/dateFnsSafe";
 import { es } from "date-fns/locale";
 import { updateEmployeeStatuses } from "../components/employees/EmployeeStatusUpdater";
 
@@ -111,8 +112,9 @@ export default function Dashboard() {
     );
   }
 
-  const yearsOfService = employee.hire_date
-    ? Math.floor((new Date() - new Date(employee.hire_date)) / (365.25 * 24 * 60 * 60 * 1000))
+  const hireDate = new Date(employee.hire_date);
+  const yearsOfService = !isNaN(hireDate.getTime())
+    ? Math.floor((new Date() - hireDate) / (365.25 * 24 * 60 * 60 * 1000))
     : 0;
 
   const quickActions = [
