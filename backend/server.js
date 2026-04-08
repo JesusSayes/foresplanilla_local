@@ -55,6 +55,7 @@ import uploadRoutes from "./routes/uploadRoutes.js";
 import derechohabientesRoutes from './routes/derechohabientes.js';
 import recalcularAsistenciaRoutes from './routes/attendance/recalcularAsistencia.js';
 import { generarAsistenciaDiaria } from './scripts/generarAsistenciaDiaria.js';
+import { normalizeResponse } from "./middleware/normalizeResponse.js";
 
 dotenv.config();
 
@@ -104,6 +105,9 @@ app.get('/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
+// Normalize numbers - Middleware
+app.use(normalizeResponse);
+
 // RUTAS API
 app.use('/api/auth', authRoutes);
 app.use('/api/employees', employeeRoutes);
@@ -143,7 +147,7 @@ app.use('/api/attendance/incidents', attendanceIncidentsRoutes);
 app.use('/api/master-data', masterDataRoutes);
 app.use('/api/mailer', mailerRoutes);
 app.use("/api/upload", uploadRoutes);
-app.use("/uploads", express.static(path.join(process.cwd(), 'uploads')));
+// app.use("/uploads", express.static(path.join(process.cwd(), 'uploads')));
 app.use('/api/derechohabientes', derechohabientesRoutes);
 app.use('/api/attendance/recalcular', recalcularAsistenciaRoutes);
 
