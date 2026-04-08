@@ -2,6 +2,8 @@
  * Utilidades de fecha para zona horaria de Lima, Perú (America/Lima, UTC-5)
  * Todas las fechas del sistema se manejan en esta zona horaria.
  */
+import { format } from "date-fns";
+import { es } from "date-fns/locale";
 
 const LIMA_TZ = "America/Lima";
 const LIMA_OFFSET = "-05:00";
@@ -39,6 +41,15 @@ export function parseDateLima(value) {
   if (!value) return null;
 
   try {
+    // Handle objects with year/month/day properties
+    if (typeof value === "object" && value !== null && !(value instanceof Date)) {
+      if (value.year && value.month && value.day) {
+        return new Date(value.year, value.month - 1, value.day);
+      }
+      const d = new Date(value);
+      return isNaN(d.getTime()) ? null : d;
+    }
+
     // ya es Date
     if (value instanceof Date) {
       return isNaN(value.getTime()) ? null : value;
@@ -51,8 +62,8 @@ export function parseDateLima(value) {
     }
 
     if (typeof value === "string") {
-      const clean = value.trim();
 
+      const clean = value.trim();
       if (!clean) return null;
 
       // yyyy-MM-dd
@@ -66,18 +77,37 @@ export function parseDateLima(value) {
         return new Date(`${y}-${m}-${d}T12:00:00${LIMA_OFFSET}`);
       }
 
+      // dd-MM-yyyy
+      if (/^\d{2}-\d{2}-\d{4}$/.test(clean)) {
+        const [d, m, y] = clean.split("-");
+        return new Date(`${y}-${m}-${d}T12:00:00${LIMA_OFFSET}`);
+      }
+
       // yyyy/MM/dd
       if (/^\d{4}\/\d{2}\/\d{2}$/.test(clean)) {
         const [y, m, d] = clean.split("/");
         return new Date(`${y}-${m}-${d}T12:00:00${LIMA_OFFSET}`);
       }
 
-      // ISO o string estándar
-      const iso = new Date(clean);
-      if (!isNaN(iso.getTime())) return iso;
+      // ISO completo (2026-02-01T00:00:00.000Z)
+      if (clean.includes("T")) {
+        const iso = new Date(clean);
+        return isNaN(iso.getTime()) ? null : iso;
+      }
+
+      // formato SQL (2026-02-01 00:00:00)
+      if (/^\d{4}-\d{2}-\d{2} /.test(clean)) {
+        const sql = new Date(clean.replace(" ", "T"));
+        return isNaN(sql.getTime()) ? null : sql;
+      }
+
+      // fallback
+      const normal = new Date(clean);
+      return isNaN(normal.getTime()) ? null : normal;
     }
 
     return null;
+
   } catch (error) {
     console.error("parseDateLima error:", value);
     return null;
@@ -189,4 +219,23 @@ export function getMonthLima(value) {
 export function getDayLima(value) {
   const d = parseDateLima(value);
   return d ? d.getDate() : null;
+}
+
+/**
+ * Formateo seguro compatible con date-fns format()
+ * Evita Invalid time value en toda la aplicación
+ */
+
+export function formatSafe(value, formatStr = "dd/MM/yyyy") {
+
+  const date = parseDateLima(value);
+
+  if (!date) return (typeof value === 'string' || typeof value === 'number') ? String(value) : "-";
+
+  try {
+    return format(date, formatStr, { locale: es });
+  } catch (error) {
+    console.warn("formatSafe error:", value);
+    return (typeof value === 'string' || typeof value === 'number') ? String(value) : "-";
+  }
 }

@@ -1,50 +1,52 @@
 export const normalizeDates = (obj) => {
+
   if (obj === null || obj === undefined) return obj;
 
   if (Array.isArray(obj)) {
     return obj.map(normalizeDates);
   }
 
-  if (typeof obj === "object") {
-    const newObj = {};
-
-    for (const key in obj) {
-      const value = obj[key];
-
-      if (value instanceof Date) {
-        newObj[key] = value.toISOString();
-      } else if (
-        typeof value === "string" &&
-        isPossibleDateField(key) &&
-        isInvalidDate(value)
-      ) {
-        newObj[key] = null;
-      } else {
-        newObj[key] = normalizeDates(value);
-      }
-    }
-
-    return newObj;
+  if (typeof obj !== "object") {
+    return obj;
   }
 
-  return obj;
-};
+  if (obj instanceof Date) {
+    return isNaN(obj.getTime()) ? null : obj.toISOString();
+  }
 
-const isInvalidDate = (value) => {
-  if (!value) return true;
+  const newObj = {};
 
-  const date = new Date(value);
+  for (const key in obj) {
 
-  return isNaN(date.getTime());
-};
+    const value = obj[key];
 
-const isPossibleDateField = (key) => {
-  return (
-    key.includes("date") ||
-    key.includes("Date") ||
-    key.includes("at") ||
-    key.includes("At") ||
-    key.includes("time") ||
-    key.includes("Time")
-  );
+    if (value === null || value === undefined) {
+      newObj[key] = value;
+      continue;
+    }
+
+    // Date real
+    if (value instanceof Date) {
+      newObj[key] = isNaN(value.getTime())
+        ? null
+        : value.toISOString();
+      continue;
+    }
+
+    // string que ya parece fecha -> no tocar
+    if (typeof value === "string") {
+      newObj[key] = value;
+      continue;
+    }
+
+    // objeto anidado
+    if (typeof value === "object") {
+      newObj[key] = normalizeDates(value);
+      continue;
+    }
+
+    newObj[key] = value;
+  }
+
+  return newObj;
 };

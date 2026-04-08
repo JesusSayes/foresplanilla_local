@@ -24,6 +24,7 @@ import { usePermissions } from "../components/hooks/usePermissions";
 import { uploadFile } from "@/services/uploadService";
 
 const safeFormatDate = (dateStr) => {
+  console.log(dateStr);
   if (!dateStr) return "Fecha inválida";
 
   try {

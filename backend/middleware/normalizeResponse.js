@@ -1,5 +1,5 @@
 import { normalizeNumbers } from "../utils/normalizeNumbers.js";
-import { normalizeDates } from "../utils/normalizeDates.js";
+// import { normalizeDates } from "../utils/normalizeDates.js";
 
 export const normalizeResponse = (req, res, next) => {
   const originalJson = res.json;
@@ -11,7 +11,7 @@ export const normalizeResponse = (req, res, next) => {
     }
 
     let normalized = normalizeNumbers(data);
-    normalized = normalizeDates(normalized);
+    // normalized = normalizeDates(normalized);
 
     return originalJson.call(this, normalized);
   };

@@ -15,6 +15,7 @@ import {
   XCircle, AlertCircle, Upload, FileText, Trash2, Search, ChevronDown
 } from "lucide-react";
 import { format, differenceInBusinessDays, differenceInDays } from "date-fns";
+import { parseDateLima, formatSafe } from "@/lib/dateUtils";
 import { es } from "date-fns/locale";
 import { toast } from "sonner";
 import { uploadFile } from "@/services/uploadService";
@@ -284,7 +285,7 @@ export default function VacationRequest() {
                   {vacationBalance.deadline && (
                     <div className="mt-4 p-3 bg-amber-50 border border-amber-200 rounded-lg">
                       <p className="text-sm text-amber-800">
-                        <strong>Fecha límite:</strong> {format(new Date(vacationBalance.deadline), "dd 'de' MMMM, yyyy", { locale: es })}
+                        <strong>Fecha límite:</strong> {formatSafe(vacationBalance.deadline, "dd 'de' MMMM, yyyy")}
                       </p>
                     </div>
                   )}
@@ -638,7 +639,7 @@ export default function VacationRequest() {
                                 {request.request_type}
                               </h4>
                               <p className="text-sm text-slate-600">
-                                {format(new Date(request.start_date), "dd MMM", { locale: es })} - {format(new Date(request.end_date), "dd MMM yyyy", { locale: es })}
+                                {formatSafe(request.start_date, "dd MMM")} - {formatSafe(request.end_date, "dd MMM yyyy")}
                               </p>
                             </div>
                             <Badge className={getStatusConfig(request.status).color}>
