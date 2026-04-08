@@ -15,13 +15,36 @@ import {
   FileText, Plus, Edit, Download, Search, Calendar,
   CheckCircle, AlertCircle, XCircle, Star, PenLine, Shield, Users
 } from "lucide-react";
-import { format } from "date-fns";
+import { format, parse, parseISO, isValid } from "date-fns";
 import { es } from "date-fns/locale";
 import { todayLima, parseDateLima } from "@/lib/dateUtils";
 import { toast } from "sonner";
 import { generateContractPDF } from "../components/contracts/ContractTemplate";
 import { usePermissions } from "../components/hooks/usePermissions";
 import { uploadFile } from "@/services/uploadService";
+
+const safeFormatDate = (dateStr) => {
+  if (!dateStr) return "Fecha inválida";
+
+  try {
+    const value = typeof dateStr === "string" ? dateStr.trim() : dateStr;
+
+    const date =
+      value instanceof Date
+        ? value
+        : typeof value === "number"
+        ? new Date(value)
+        : value.includes("/")
+        ? parse(value, "dd/MM/yyyy HH:mm", new Date())
+        : value.includes("T")
+        ? parseISO(value)
+        : new Date(value);
+
+    return isValid(date) ? format(date, "dd/MM/yyyy") : "Fecha inválida";
+  } catch {
+    return "Fecha inválida";
+  }
+};
 
 export default function ContractManagement() {
   const { user: currentUser } = useAuth();
@@ -109,7 +132,7 @@ export default function ContractManagement() {
     mutationFn: async (data) => {
       if (!data.contract_number) {
         const year = parseInt(todayLima().substring(0, 4));
-        const existing = await base44.entities.Contract.list("-created_date");
+        const existing = await entitiesAPI.Contract.list("-created_date");
         const thisYear = existing.filter(c => c.contract_number?.startsWith(`CTR-${year}`));
         data.contract_number = `CTR-${year}-${String(thisYear.length + 1).padStart(3, '0')}`;
       }
@@ -147,7 +170,7 @@ export default function ContractManagement() {
   });
 
   const signContractMutation = useMutation({
-    mutationFn: ({ id }) => base44.entities.Contract.update(id, {
+    mutationFn: ({ id }) => entitiesAPI.Contract.update(id, {
       is_digitally_signed: true,
       digital_signature_date: new Date(new Date().toLocaleString("en-US", { timeZone: "America/Lima" })).toISOString(),
       digital_signature_by: currentUser?.email || "",
@@ -543,7 +566,7 @@ export default function ContractManagement() {
                                 Firmado digitalmente
                                 {contract.digital_signature_date && (
                                   <span className="ml-1 opacity-75">
-                                    · {format(new Date(contract.digital_signature_date), "dd/MM/yy HH:mm")}
+                                    · {safeFormatDate(contract.digital_signature_date, "dd/MM/yy HH:mm")}
                                   </span>
                                 )}
                               </Badge>
@@ -557,8 +580,8 @@ export default function ContractManagement() {
                           {/* Info del contrato */}
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
                             <div><p className="text-slate-500 text-xs">Cargo</p><p className="font-semibold text-slate-900 truncate">{contract.position}</p></div>
-                            <div><p className="text-slate-500 text-xs">Inicio</p><p className="font-semibold text-slate-900">{format(parseDateLima(contract.start_date), "dd/MM/yyyy")}</p></div>
-                            {contract.end_date && <div><p className="text-slate-500 text-xs">Fin</p><p className="font-semibold text-slate-900">{format(parseDateLima(contract.end_date), "dd/MM/yyyy")}</p></div>}
+                            <div><p className="text-slate-500 text-xs">Inicio</p><p className="font-semibold text-slate-900">{safeFormatDate(contract.start_date)}</p></div>
+                            {contract.end_date && <div><p className="text-slate-500 text-xs">Fin</p><p className="font-semibold text-slate-900">{safeFormatDate(contract.end_date)}</p></div>}
                             <div><p className="text-slate-500 text-xs">Remuneración</p><p className="font-semibold text-indigo-600">S/ {contract.salary?.toFixed(2)}</p></div>
                           </div>
 
