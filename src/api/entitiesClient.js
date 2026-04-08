@@ -1,34 +1,96 @@
 import localClient from './localClient';
 
+const NUMERIC_FIELDS = new Set([
+  "net_pay",
+  "total_income",
+  "total_deductions",
+  "salary",
+  "amount",
+  "days_taken",
+  "days_pending",
+  "total_entitled_days",
+  "hours",
+  "minutes",
+  "quantity",
+  "price",
+  "subtotal",
+  "total",
+  "percentage"
+]);
+
+const normalizeNumbers = (obj) => {
+
+  if (Array.isArray(obj)) {
+    return obj.map(normalizeNumbers);
+  }
+
+  if (obj !== null && typeof obj === "object") {
+
+    const newObj = {};
+
+    for (const key in obj) {
+
+      let value = obj[key];
+
+      if (value === null || value === undefined) {
+        newObj[key] = value;
+        continue;
+      }
+
+      if (
+        typeof value === "string" &&
+        NUMERIC_FIELDS.has(key)
+      ) {
+        const num = Number(value);
+
+        newObj[key] = isNaN(num) ? value : num;
+        continue;
+      }
+
+      newObj[key] = normalizeNumbers(value);
+    }
+
+    return newObj;
+  }
+
+  return obj;
+};
+
 const createEntityAPI = (endpoint) => ({
   list: async (sort = '-created_date') => {
     const response = await localClient.get(`${endpoint}?sort=${sort}`);
-    return response.data;
+    // return response.data;
+    return normalizeNumbers(response.data);
   },
 
   filter: async (filters, sort = '-created_date') => {
     const response = await localClient.post(`${endpoint}/filter?sort=${sort}`, filters);
-    return response.data;
+    // return response.data;
+    return normalizeNumbers(response.data);
   },
 
   get: async (id) => {
     const response = await localClient.get(`${endpoint}/${id}`);
-    return response.data;
+    // return response.data;
+    return normalizeNumbers(response.data);
   },
 
   create: async (data) => {
     const response = await localClient.post(endpoint, data);
-    return response.data;
+    // return response.data;
+    return normalizeNumbers(response.data);
   },
 
   update: async (id, data) => {
     const response = await localClient.put(`${endpoint}/${id}`, data);
-    return response.data;
+    // return response.data;
+    return normalizeNumbers(response.data);
   },
 
   delete: async (id) => {
     const response = await localClient.delete(`${endpoint}/${id}`);
-    return response.data;
+    // return response.data;
+    return normalizeNumbers(response.data);
   }
 });
 
