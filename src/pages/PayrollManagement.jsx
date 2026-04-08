@@ -649,7 +649,7 @@ export default function PayrollManagement() {
           <div className="flex items-center gap-3 px-4 py-2.5 bg-gradient-to-br from-indigo-50 to-blue-50 rounded-lg border border-indigo-200 shadow-sm">
             <DollarSign className="w-5 h-5 text-indigo-600" />
             <div className="flex items-baseline gap-2">
-              <span className="text-xl font-bold text-slate-900">{canViewAmounts ? `S/ ${stats.total.toFixed(2)}` : '🔒'}</span>
+              <span className="text-xl font-bold text-slate-900">{canViewAmounts ? `S/ ${Number(stats.total || 0).toFixed(2)}` : '🔒'}</span>
               <span className="text-sm text-slate-600">Total Planillas</span>
             </div>
           </div>
@@ -1140,15 +1140,15 @@ export default function PayrollManagement() {
                                   <div className="grid grid-cols-3 gap-4 mt-4 pt-4 border-t border-slate-200">
                                     <div className="text-center">
                                       <p className="text-xs text-slate-500 mb-0.5">Total Ingresos</p>
-                                      <p className="font-bold text-green-700">S/ {totalIngresos.toFixed(2)}</p>
+                                      <p className="font-bold text-green-700">S/ {Number(totalIngresos || 0).toFixed(2)}</p>
                                     </div>
                                     <div className="text-center">
                                       <p className="text-xs text-slate-500 mb-0.5">Total Descuentos</p>
-                                      <p className="font-bold text-red-600">S/ {totalDesc.toFixed(2)}</p>
+                                      <p className="font-bold text-red-600">S/ {Number(totalDesc || 0).toFixed(2)}</p>
                                     </div>
                                     <div className="text-center">
                                       <p className="text-xs text-slate-500 mb-0.5">NETO TOTAL A PAGAR</p>
-                                      <p className="font-bold text-indigo-700 text-lg">S/ {totalNeto.toFixed(2)}</p>
+                                      <p className="font-bold text-indigo-700 text-lg">S/ {Number(totalNeto || 0).toFixed(2)}</p>
                                     </div>
                                   </div>
                                 )}
@@ -1181,15 +1181,15 @@ export default function PayrollManagement() {
                                             <>
                                               <div className="text-center hidden md:block">
                                                 <p className="text-xs text-slate-400">Ingresos</p>
-                                                <p className="font-medium text-green-700">S/ {(payslip.total_income || 0).toFixed(2)}</p>
+                                                <p className="font-medium text-green-700">S/ {Number(payslip.total_income || 0).toFixed(2)}</p>
                                               </div>
                                               <div className="text-center hidden md:block">
                                                 <p className="text-xs text-slate-400">Descuentos</p>
-                                                <p className="font-medium text-red-500">S/ {(payslip.total_deductions || 0).toFixed(2)}</p>
+                                                <p className="font-medium text-red-500">S/ {Number(payslip.total_deductions || 0).toFixed(2)}</p>
                                               </div>
                                               <div className="text-center">
                                                 <p className="text-xs text-slate-400">Neto</p>
-                                                <p className="font-bold text-indigo-700">S/ {(payslip.net_pay || 0).toFixed(2)}</p>
+                                                <p className="font-bold text-indigo-700">S/ {Number(payslip.net_pay || 0).toFixed(2)}</p>
                                               </div>
                                             </>
                                           )}
@@ -1350,7 +1350,7 @@ export default function PayrollManagement() {
                                       </h3>
                                       <p className="text-sm text-slate-600">
                                         {allGroupPayslips.length} empleado(s)
-                                        {canViewAmounts && ` • Total: S/ ${total.toFixed(2)}`}
+                                        {canViewAmounts && ` • Total: S/ ${Number(total || 0).toFixed(2)}`}
                                       </p>
                                     </div>
                                   </div>
@@ -1386,7 +1386,7 @@ export default function PayrollManagement() {
                                           const emp = allEmployees.find(e => e.id === p.employee_id);
                                           if (emp) {
                                             doc.text(`${emp.employee_code} - ${emp.first_name} ${emp.last_name}`, 14, y);
-                                            doc.text(`S/ ${p.net_pay.toFixed(2)}`, 160, y, { align: "right" });
+                                            doc.text(`S/ ${Number(p.net_pay || 0).toFixed(2)}`, 160, y, { align: "right" });
                                             y += 7;
                                           }
                                         });
@@ -1406,7 +1406,7 @@ export default function PayrollManagement() {
                                       <div key={p.id} className="flex items-center justify-between text-sm p-2 bg-slate-50 rounded">
                                         <span>{emp.employee_code} - {emp.first_name} {emp.last_name}</span>
                                         {canViewAmounts ? (
-                                          <span className="font-semibold">S/ {p.net_pay.toFixed(2)}</span>
+                                          <span className="font-semibold">S/ {Number(p.net_pay || 0).toFixed(2)}</span>
                                         ) : (
                                           <span className="text-slate-400">🔒</span>
                                         )}
