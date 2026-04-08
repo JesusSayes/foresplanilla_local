@@ -30,8 +30,8 @@ import AssignScheduleModal from "../components/attendance/AssignScheduleModal";
 import recalcularAsistenciaService from '@/services/recalcularAsistenciaService';
 
 export default function AttendanceManagement() {
-  const [currentUser, setCurrentUser] = useState(null);
-  const [employee, setEmployee] = useState(null);
+  const { user: currentUser } = useAuth();
+  const employee = currentUser?.employee || null;
   const [selectedDate, setSelectedDate] = useState(todayDateLima());
   const [dateFrom, setDateFrom] = useState(null);
   const [dateTo, setDateTo] = useState(null);
@@ -64,6 +64,18 @@ export default function AttendanceManagement() {
     justified_time_end: "18:00",
     full_day_justification: true,
   });
+
+  const safeFormatDate = (dateString) => {
+    if (!dateString) return "Fecha inválida";
+    try {
+      const date = new Date(dateString + "T12:00:00-05:00");
+      // if (isNaN(date.getTime())) return "Fecha inválida";
+      if (isNaN(date.getTime())) return "N/A";
+      return format(date, "dd MMM yyyy", { locale: es });
+    } catch {
+      return "Fecha inválida";
+    }
+  };
 
   const { getAccessibleSites, hasPermission } = usePermissions();
   const queryClient = useQueryClient();
@@ -913,7 +925,7 @@ export default function AttendanceManagement() {
                               <div className="w-24 shrink-0 text-center">
                                 <p className="text-xs text-slate-500 mb-0.5">Fecha</p>
                                 <p className="text-xs font-semibold text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded">
-                                  {format(new Date(rowDate + "T00:00:00"), "dd MMM yyyy", { locale: es })}
+                                  {safeFormatDate(rowDate)}
                                 </p>
                               </div>
                               <div className="grid grid-cols-6 gap-3 text-sm">
@@ -1182,7 +1194,7 @@ export default function AttendanceManagement() {
                                     <p className="text-sm text-slate-600 mb-2">{emp?.employee_code} • {emp?.position}</p>
                                     <div className="flex gap-4 text-sm">
                                       <Badge className="bg-orange-100 text-orange-700">{incident.incident_type}</Badge>
-                                      <span className="text-slate-600">📅 {format(new Date(incident.incident_date + "T12:00:00-05:00"), "dd MMM yyyy", { locale: es })}</span>
+                                      <span className="text-slate-600">📅 {incident.incident_date ? format(new Date(incident.incident_date + "T12:00:00-05:00"), "dd MMM yyyy", { locale: es }) : "Fecha inválida"}</span>
                                       </div>
                                       </div>
                                       </div>
@@ -1229,7 +1241,7 @@ export default function AttendanceManagement() {
                             if (!incidentSearchTerm) return true;
                             const emp = allEmployees.find(e => e.id === i.employee_id);
                             const name = emp ? `${emp.first_name} ${emp.last_name}`.toLowerCase() : "";
-                            return name.includes(incidentSearchTerm.toLowerCase());
+                            return name.includes(incidentSearchTerm.toLowerCase()) || safeFormatDate(i.incident_date).toLowerCase().includes(incidentSearchTerm.toLowerCase());
                           }).map(incident => {
                             const emp = allEmployees.find(e => e.id === incident.employee_id);
                             return (
@@ -1240,13 +1252,13 @@ export default function AttendanceManagement() {
                                     <p className="text-sm text-slate-600 mb-2">{emp?.employee_code} • {emp?.position}</p>
                                     <div className="flex gap-4 text-sm flex-wrap">
                                       <Badge className="bg-green-100 text-green-700">{incident.incident_type}</Badge>
-                                      <span className="text-slate-600">📅 {format(new Date(incident.incident_date + "T12:00:00-05:00"), "dd MMM yyyy", { locale: es })}</span>
+                                      <span className="text-slate-600">📅 {safeFormatDate(incident.incident_date)}</span>
                                       <Badge className="bg-green-600 text-white">Aprobada</Badge>
                                     </div>
                                   </div>
                                 </div>
                                 <div className="p-3 bg-white rounded-lg mb-3">
-                                  <p className="text-sm font-semibd text-slate-900 mb-1">Justificación:</p>
+                                  <span className="text-sm text-slate-600">Fecha: {incident.review_date ? safeFormatDate(incident.review_date) : "N/A"}</span>
                                   <p className="text-sm text-slate-700">{incident.justification}</p>
                                 </div>
                                 {incident.review_comments && (
@@ -1257,7 +1269,7 @@ export default function AttendanceManagement() {
                                 )}
                                 <div className="flex items-center gap-4 text-xs text-slate-600">
                                   <span>Revisado por: {incident.reviewed_by || "N/A"}</span><span>•</span>
-                                  <span>Fecha: {incident.review_date ? format(new Date(incident.review_date + "T12:00:00-05:00"), "dd MMM yyyy", { locale: es }) : "N/A"}</span>
+                                  <span>Fecha: {safeFormatDate(incident.review_date)}</span>
                                   </div>
                                   </div>
                                   );
@@ -1292,7 +1304,7 @@ export default function AttendanceManagement() {
                                     <p className="text-sm text-slate-600 mb-2">{emp?.employee_code} • {emp?.position}</p>
                                     <div className="flex gap-4 text-sm flex-wrap">
                                       <Badge className="bg-red-100 text-red-700">{incident.incident_type}</Badge>
-                                      <span className="text-slate-600">📅 {format(new Date(incident.incident_date + "T12:00:00-05:00"), "dd MMM yyyy", { locale: es })}</span>
+                                      <span className="text-slate-600">📅 {safeFormatDate(incident.incident_date)}</span>
                                       <Badge className="bg-red-600 text-white">Rechazada</Badge>
                                     </div>
                                   </div>
@@ -1309,7 +1321,7 @@ export default function AttendanceManagement() {
                                 )}
                                 <div className="flex items-center gap-4 text-xs text-slate-600">
                                   <span>Revisado por: {incident.reviewed_by || "N/A"}</span><span>•</span>
-                                  <span>Fecha: {incident.review_date ? format(new Date(incident.review_date + "T12:00:00-05:00"), "dd MMM yyyy", { locale: es }) : "N/A"}</span>
+                                  <span>Fecha: {safeFormatDate(incident.review_date)}</span>
                                   </div>
                                   </div>
                                   );
@@ -1414,13 +1426,13 @@ export default function AttendanceManagement() {
                 <div className="space-y-6">
                   <div className="p-4 bg-slate-50 rounded-lg">
                     <p className="text-sm text-slate-600 mb-2"><strong>Tipo:</strong> {reviewingIncident.incident_type}</p>
-                    <p className="text-sm text-slate-600 mb-2"><strong>Fecha:</strong> {format(new Date(reviewingIncident.incident_date + "T12:00:00-05:00"), "dd 'de' MMMM, yyyy", { locale: es })}</p>
+                    <p className="text-sm text-slate-600 mb-2"><strong>Fecha:</strong> {safeFormatDate(reviewingIncident.incident_date)}</p>
                     {reviewingIncident.full_day_justification ? (
                       <p className="text-sm text-slate-600 mb-2"><strong>Período:</strong> <Badge className="bg-blue-100 text-blue-700">Día completo (8 horas)</Badge></p>
                     ) : (
                       <p className="text-sm text-slate-600 mb-2"><strong>Período:</strong> {reviewingIncident.justified_time_start} - {reviewingIncident.justified_time_end}</p>
                     )}
-                    <p className="text-sm text-slate-600 mb-2"><strong>Ajuste:</strong> +{reviewingIncident.hours_to_adjust?.toFixed(2) || 0}h trabajadas{reviewingIncident.late_minutes_to_adjust > 0 && `, -${reviewingIncident.late_minutes_to_adjust} min tardanza`}</p>
+                    <p className="text-sm text-slate-600 mb-2"><strong>Ajuste:</strong> +{(reviewingIncident.hours_to_adjust && !isNaN(reviewingIncident.hours_to_adjust)) ? reviewingIncident.hours_to_adjust.toFixed(2) : 0}h trabajadas{reviewingIncident.late_minutes_to_adjust > 0 && `, -${reviewingIncident.late_minutes_to_adjust} min tardanza`}</p>
                     <p className="text-sm text-slate-700"><strong>Jusificación:</strong><br />{reviewingIncident.justification}</p>
                   </div>
                   <div>
