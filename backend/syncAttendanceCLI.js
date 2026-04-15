@@ -109,9 +109,9 @@ async function main() {
     console.log('');
     console.log('Estadísticas:');
     console.log('  Total procesados:', result.totalProcessed);
-    console.log('  Nuevos creados:', result.created);
-    console.log('  Actualizados:', result.updated);
-    console.log('  Omitidos:', result.skipped);
+    console.log('  Nuevos creados:', result.totalSaved);
+    console.log('  Actualizados:', result.totalUpdated);
+    console.log('  Omitidos:', result.totalSkipped);
     console.log('  Errores:', result.errors);
     console.log('  Duración:', duration, 'segundos');
     console.log('');
