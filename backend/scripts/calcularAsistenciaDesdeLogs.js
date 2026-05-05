@@ -58,13 +58,71 @@ function computeAttendance({ logs, record }) {
    * 2. Una sola marcación
    */
   if (punches.length === 1) {
+    const onlyLog = logs[0];
+
+    if (!record.scheduled_start || !record.scheduled_end) {
+      return {
+        status: "Incompleto",
+        clock_in: toHHMM(punches[0]),
+        clock_out: null,
+        worked_hours: 0,
+        notes: "Solo una marcación",
+        usedLogIds: [onlyLog.id],
+      };
+    }
+
+    const entryWindow = buildWindow(
+      record.date,
+      record.scheduled_start,
+      record.scheduled_start
+    );
+
+    const isInEntryWindow =
+      onlyLog.punch_time >= entryWindow.start &&
+      onlyLog.punch_time <= entryWindow.end;
+
+    if (isInEntryWindow) {
+      onlyLog._is_within_window = true;
+      return {
+        status: "Incompleto",
+        clock_in: toHHMM(onlyLog.punch_time),
+        clock_out: null,
+        worked_hours: 0,
+        notes: "Solo marcación de entrada",
+        usedLogIds: [onlyLog.id],
+      };
+    }
+
+    const exitWindow = buildWindow(
+      record.date,
+      record.scheduled_end,
+      record.scheduled_end
+    );
+
+    const isInExitWindow =
+      onlyLog.punch_time >= exitWindow.start &&
+      onlyLog.punch_time <= exitWindow.end;
+
+    if (isInExitWindow) {
+      onlyLog._is_within_window = true;
+      return {
+        status: "Incompleto",
+        clock_in: null,
+        clock_out: toHHMM(onlyLog.punch_time),
+        worked_hours: 0,
+        notes: "Solo marcación de salida",
+        usedLogIds: [onlyLog.id],
+      };
+    }
+
+    onlyLog._is_within_window = false;
     return {
       status: "Incompleto",
-      clock_in: toHHMM(punches[0]),
+      clock_in: null,
       clock_out: null,
       worked_hours: 0,
-      notes: "Solo una marcación",
-      usedLogIds: [logs[0].id],
+      notes: "Marcación fuera de ventana",
+      usedLogIds: [],
     };
   }
 
@@ -279,12 +337,7 @@ export async function calcularAsistenciaDesdeLogs({ date } = {}) {
       record,
     });
 
-    if (employeeLogs.length > 0) {
-      result.clock_in = toHHMM(employeeLogs[0].punch_time);
-      if (!result.usedLogIds.includes(employeeLogs[0].id)) {
-        result.usedLogIds = [employeeLogs[0].id, ...result.usedLogIds];
-      }
-    }
+
 
     /**
      * Resetear logs del día
