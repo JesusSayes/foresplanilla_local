@@ -83,6 +83,11 @@ export const mailerAPI = {
     const response = await localClient.post('/api/mailer/invite-user', { email, name });
     return response.data;
   },
+
+  sendEmail: async ({ to, subject, body }) => {
+    const response = await localClient.post('/api/mailer/send', { to, subject, body });
+    return response.data;
+  },
 };
 
 export default localClient;

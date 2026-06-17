@@ -1,19 +1,19 @@
 import React, { useState } from "react";
 import { useAuth } from '@/lib/AuthContext';
 import { entitiesAPI } from '@/api/entitiesClient';
+import { mailerAPI } from '@/api/localClient';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import {
   Calendar, Plus, Edit, Trash2, Bell, FileText,
-  CheckCircle, AlertTriangle, Settings
+  AlertTriangle, Settings
 } from "lucide-react";
-import { format, addDays, differenceInDays, addMonths } from "date-fns";
+import { format, differenceInDays, addMonths } from "date-fns";
 import { es } from "date-fns/locale";
 import { toast } from "sonner";
 
@@ -212,7 +212,7 @@ export default function ContractRenewalAutomation() {
           if (rule.notification_emails?.length > 0) {
             for (const email of rule.notification_emails) {
               try {
-                await base44.integrations.Core.SendEmail({
+                await mailerAPI.sendEmail({
                   to: email,
                   subject: `Alerta: Contrato próximo a vencer - ${emp.first_name} ${emp.last_name}`,
                   body: `

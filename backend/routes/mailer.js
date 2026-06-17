@@ -4,6 +4,31 @@ import { authenticateToken } from '../middleware/auth.js';
 
 const router = express.Router();
 
+router.post('/send', authenticateToken, async (req, res) => {
+  try {
+    const { to, subject, body } = req.body;
+
+    if (!to) {
+      return res.status(400).json({ error: 'El campo to es requerido' });
+    }
+
+    if (!subject) {
+      return res.status(400).json({ error: 'El campo subject es requerido' });
+    }
+
+    if (!body) {
+      return res.status(400).json({ error: 'El campo body es requerido' });
+    }
+
+    await sendEmail({ to, subject, body });
+
+    res.json({ success: true, message: `Email enviado a ${to}` });
+  } catch (error) {
+    console.error('Error enviando email:', error);
+    res.status(500).json({ error: 'Error al enviar el email', detail: error.message });
+  }
+});
+
 router.post('/invite-user', authenticateToken, async (req, res) => {
   try {
     const { email, name } = req.body;
