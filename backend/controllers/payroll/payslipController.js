@@ -3,6 +3,49 @@ import prisma from "../../config/prisma.js";
 import { generate24HexId } from '../../utils/idGenerator.js'
 
 const MODEL = prisma.payslip;
+const MAX_PAYROLL_AMOUNT = 999999999999.99;
+const NUMERIC_FIELDS = [
+  'worked_days',
+  'non_worked_days',
+  'subsidized_days',
+  'regular_hours',
+  'overtime_hours',
+  'base_salary',
+  'family_allowance',
+  'overtime_pay',
+  'bonuses',
+  'commissions',
+  'other_income',
+  'total_income',
+  'pension_deduction',
+  'health_insurance',
+  'income_tax',
+  'tardiness_discount',
+  'absence_discount',
+  'loan_deduction',
+  'advance_deduction',
+  'other_deductions',
+  'total_deductions',
+  'net_pay',
+];
+
+const parseFiniteAmount = (value, field, index = null) => {
+  const amount = Number(value || 0);
+  if (!Number.isFinite(amount) || Math.abs(amount) > MAX_PAYROLL_AMOUNT) {
+    const prefix = index === null ? '' : `Registro ${index + 1}: `;
+    throw new Error(`${prefix}${field} tiene un monto inválido (${value})`);
+  }
+  return Math.round(amount * 100) / 100;
+};
+
+const sanitizePayslipAmounts = (payload, index = null, { includeMissing = true } = {}) => {
+  const sanitized = { ...payload };
+  NUMERIC_FIELDS.forEach(field => {
+    if (!includeMissing && !Object.prototype.hasOwnProperty.call(payload, field)) return;
+    sanitized[field] = parseFiniteAmount(payload[field], field, index);
+  });
+  return sanitized;
+};
 
 export const getAll = async (req, res) => {
   try {
@@ -44,13 +87,13 @@ export const create = async (req, res) => {
   try {
 
     const payslip = await prisma.payslip.create({
-      data: req.body
+      data: sanitizePayslipAmounts(req.body)
     });
 
     res.status(201).json(payslip);
 
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(400).json({ error: error.message });
   }
 };
 
@@ -70,7 +113,8 @@ export const bulkCreate = async (req, res) => {
       });
     }
 
-    const formattedPayslips = payslips.map(p => {
+    const formattedPayslips = payslips.map((rawPayslip, index) => {
+      const p = sanitizePayslipAmounts(rawPayslip, index);
 
       let paymentDate = null;
 
@@ -91,28 +135,28 @@ export const bulkCreate = async (req, res) => {
         payroll_type: p.payroll_type || null,
         payroll_number: p.payroll_number || null,
         advance_payment_id: p.advance_payment_id || null,
-        worked_days: Number(p.worked_days || 0),
-        non_worked_days: Number(p.non_worked_days || 0),
-        subsidized_days: Number(p.subsidized_days || 0),
-        regular_hours: Number(p.regular_hours || 0),
-        overtime_hours: Number(p.overtime_hours || 0),
-        base_salary: Number(p.base_salary || 0),
-        family_allowance: Number(p.family_allowance || 0),
-        overtime_pay: Number(p.overtime_pay || 0),
-        bonuses: Number(p.bonuses || 0),
-        commissions: Number(p.commissions || 0),
-        other_income: Number(p.other_income || 0),
-        total_income: Number(p.total_income || 0),
-        pension_deduction: Number(p.pension_deduction || 0),
-        health_insurance: Number(p.health_insurance || 0),
-        income_tax: Number(p.income_tax || 0),
-        tardiness_discount: Number(p.tardiness_discount || 0),
-        absence_discount: Number(p.absence_discount || 0),
-        loan_deduction: Number(p.loan_deduction || 0),
-        advance_deduction: Number(p.advance_deduction || 0),
-        other_deductions: Number(p.other_deductions || 0),
-        total_deductions: Number(p.total_deductions || 0),
-        net_pay: Number(p.net_pay || 0),
+        worked_days: p.worked_days,
+        non_worked_days: p.non_worked_days,
+        subsidized_days: p.subsidized_days,
+        regular_hours: p.regular_hours,
+        overtime_hours: p.overtime_hours,
+        base_salary: p.base_salary,
+        family_allowance: p.family_allowance,
+        overtime_pay: p.overtime_pay,
+        bonuses: p.bonuses,
+        commissions: p.commissions,
+        other_income: p.other_income,
+        total_income: p.total_income,
+        pension_deduction: p.pension_deduction,
+        health_insurance: p.health_insurance,
+        income_tax: p.income_tax,
+        tardiness_discount: p.tardiness_discount,
+        absence_discount: p.absence_discount,
+        loan_deduction: p.loan_deduction,
+        advance_deduction: p.advance_deduction,
+        other_deductions: p.other_deductions,
+        total_deductions: p.total_deductions,
+        net_pay: p.net_pay,
         payment_date: paymentDate,
         pdf_url: p.pdf_url || null,
         status: p.status || "generated",
@@ -158,7 +202,7 @@ export const bulkCreate = async (req, res) => {
 
     console.error("Error en bulkCreate:", error);
 
-    res.status(500).json({
+    res.status(400).json({
       success: false,
       message: error.message,
       data: []
@@ -171,13 +215,13 @@ export const update = async (req, res) => {
 
     const payslip = await prisma.payslip.update({
       where: { id: req.params.id },
-      data: req.body
+      data: sanitizePayslipAmounts(req.body, null, { includeMissing: false })
     });
 
     res.json(payslip);
 
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(400).json({ error: error.message });
   }
 };
 

@@ -28,6 +28,13 @@ import { PayrollCalculator } from "../components/payroll/PayrollCalculator";
 import PayslipPreview from "../components/payroll/PayslipPreview";
 import { updateEmployeeStatuses } from "../components/employees/EmployeeStatusUpdater";
 
+const MAX_PAYROLL_AMOUNT = 999999999999.99;
+const safeMoney = (value) => {
+  const amount = parseFloat(value);
+  return Number.isFinite(amount) && Math.abs(amount) <= MAX_PAYROLL_AMOUNT ? amount : 0;
+};
+const roundMoney = (value) => Math.round(safeMoney(value) * 100) / 100;
+
 export default function PayrollManagement() {
   const { user: currentUser } = useAuth();
   const employee = currentUser?.employee || null;
@@ -428,7 +435,7 @@ export default function PayrollManagement() {
       const allEmpConcepts = [...generalConcepts, ...specificConcepts, ...employeeFixedConcepts];
 
       // Porcentaje quincenal desde la configuración (decimal, ej: 0.40)
-      const quincenalPct = (payrollConfig?.quincenal_percentage ?? 40) / 100;
+      const quincenalPct = safeMoney(payrollConfig?.quincenal_percentage ?? 40) / 100;
 
       const calculator = new PayrollCalculator(emp, selectedMonth, selectedYear, payrollType, quincenalPct);
 
@@ -436,10 +443,11 @@ export default function PayrollManagement() {
       if (payrollType === "Quincenal") {
         // Para planilla quincenal: si el empleado tiene monto_quincena fijo, usarlo;
         // si no, calcular como base_salary * porcentaje configurado.
-        const hasFixedQuincenal = emp.quincenal_amount != null && parseFloat(emp.quincenal_amount) > 0;
+        const fixedQuincenalAmount = safeMoney(emp.quincenal_amount);
+        const hasFixedQuincenal = fixedQuincenalAmount > 0;
         const adelantoAmount = hasFixedQuincenal
-          ? Math.round(parseFloat(emp.quincenal_amount) * 100) / 100
-          : Math.round((emp.base_salary || 0) * quincenalPct * 100) / 100;
+          ? roundMoney(fixedQuincenalAmount)
+          : roundMoney(safeMoney(emp.base_salary) * quincenalPct);
         conceptsForCalc = [
           {
             employee_id: emp.id,
@@ -466,10 +474,10 @@ export default function PayrollManagement() {
       // Calcular descuentos por asistencia (solo para planillas NO quincenales)
       const lateRecords = empAttendance.filter(r => r.is_late && r.late_minutes > 10);
       const absentRecords = empAttendance.filter(r => r.is_absent);
-      const baseSalaryForCalc = emp.base_salary || 0; // Siempre usar el salario del contrato
+      const baseSalaryForCalc = safeMoney(emp.base_salary); // Siempre usar el salario del contrato
       // Regla quincenal: NO aplicar descuentos por inasistencias/tardanzas
-      const tardinessDiscount = payrollType === "Quincenal" ? 0 : lateRecords.length * (baseSalaryForCalc / 30);
-      const absenceDiscount = payrollType === "Quincenal" ? 0 : absentRecords.length * (baseSalaryForCalc / 30);
+      const tardinessDiscount = payrollType === "Quincenal" ? 0 : roundMoney(lateRecords.length * (baseSalaryForCalc / 30));
+      const absenceDiscount = payrollType === "Quincenal" ? 0 : roundMoney(absentRecords.length * (baseSalaryForCalc / 30));
 
       // Buscar adelanto quincenal si es mensual
       let advanceDeduction = 0;
@@ -482,14 +490,14 @@ export default function PayrollManagement() {
           p.year === selectedYear
         );
         if (quincenalPayslip) {
-          advanceDeduction = quincenalPayslip.net_pay || 0;
+          advanceDeduction = safeMoney(quincenalPayslip.net_pay);
           advancePaymentId = quincenalPayslip.id;
         }
       }
 
       // Ajustar totales con descuentos adicionales
-      const adjustedDeductions = result.totals.totalDeductions + tardinessDiscount + absenceDiscount + advanceDeduction;
-      const adjustedNetPay = result.totals.totalIncome - adjustedDeductions;
+      const adjustedDeductions = roundMoney(result.totals.totalDeductions + tardinessDiscount + absenceDiscount + advanceDeduction);
+      const adjustedNetPay = roundMoney(result.totals.totalIncome - adjustedDeductions);
 
       return {
         employee_id: emp.id,
@@ -503,10 +511,10 @@ export default function PayrollManagement() {
         payroll_number: payrollNumber,
         advance_payment_id: advancePaymentId,
         worked_days: workedDays,
-        base_salary: emp.base_salary || 0,  // Siempre el salario del contrato
+        base_salary: baseSalaryForCalc,  // Siempre el salario del contrato
         family_allowance: 0,
         overtime_pay: 0,
-        bonuses: Math.max(0, result.totals.totalIncome - (emp.base_salary || 0)),
+        bonuses: Math.max(0, roundMoney(result.totals.totalIncome - baseSalaryForCalc)),
         commissions: 0,
         other_income: 0,
         total_income: result.totals.totalIncome,

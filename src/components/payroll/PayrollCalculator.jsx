@@ -3,6 +3,8 @@
  * Evalúa fórmulas dinámicas y aplica conceptos según periodicidad
  */
 
+const MAX_PAYROLL_AMOUNT = 999999999999.99;
+
 export class PayrollCalculator {
   constructor(employee, month, year, payrollType = "Mensual", quincenalPct = 0.40) {
     this.employee = employee;
@@ -22,17 +24,17 @@ export class PayrollCalculator {
     try {
       // Variables disponibles en las fórmulas
       const variables = {
-        base_salary: context.base_salary || 0,
-        quincenal_amount: context.quincenal_amount || 0,
-        worked_days: context.worked_days || 30,
-        regular_hours: context.regular_hours || 0,
-        overtime_hours: context.overtime_hours || 0,
-        rmv: context.rmv || 1025,
-        horas_extras_25: context.horas_extras_25 || 0,
-        horas_extras_35: context.horas_extras_35 || 0,
-        horas_nocturnas: context.horas_nocturnas || 0,
-        total_income: context.total_income || 0,
-        total_deductions: context.total_deductions || 0,
+        base_salary: this.toSafeAmount(context.base_salary),
+        quincenal_amount: this.toSafeAmount(context.quincenal_amount),
+        worked_days: this.toSafeAmount(context.worked_days || 30),
+        regular_hours: this.toSafeAmount(context.regular_hours),
+        overtime_hours: this.toSafeAmount(context.overtime_hours),
+        rmv: this.toSafeAmount(context.rmv || 1025),
+        horas_extras_25: this.toSafeAmount(context.horas_extras_25),
+        horas_extras_35: this.toSafeAmount(context.horas_extras_35),
+        horas_nocturnas: this.toSafeAmount(context.horas_nocturnas),
+        total_income: this.toSafeAmount(context.total_income),
+        total_deductions: this.toSafeAmount(context.total_deductions),
       };
 
       // Reemplazar variables en la fórmula
@@ -88,10 +90,19 @@ export class PayrollCalculator {
     try {
       // Usar Function para evaluar de forma segura
       const result = Function('"use strict"; return (' + expr + ')')();
-      return typeof result === 'number' && isFinite(result) ? result : 0;
+      return this.toSafeAmount(result);
     } catch (error) {
       throw new Error('Error al evaluar la fórmula: ' + error.message);
     }
+  }
+
+  toSafeAmount(value) {
+    const amount = parseFloat(value);
+    return Number.isFinite(amount) && Math.abs(amount) <= MAX_PAYROLL_AMOUNT ? amount : 0;
+  }
+
+  roundMoney(value) {
+    return Math.round(this.toSafeAmount(value) * 100) / 100;
   }
 
   /**
@@ -123,10 +134,10 @@ export class PayrollCalculator {
     }
 
     // Calcular totales
-    const totalIncome = incomes.reduce((sum, c) => sum + c.calculated_amount, 0);
-    const totalDeductions = deductions.reduce((sum, c) => sum + c.calculated_amount, 0);
-    const totalContributions = contributions.reduce((sum, c) => sum + c.calculated_amount, 0);
-    const netPay = totalIncome - totalDeductions;
+    const totalIncome = this.roundMoney(incomes.reduce((sum, c) => sum + this.toSafeAmount(c.calculated_amount), 0));
+    const totalDeductions = this.roundMoney(deductions.reduce((sum, c) => sum + this.toSafeAmount(c.calculated_amount), 0));
+    const totalContributions = this.roundMoney(contributions.reduce((sum, c) => sum + this.toSafeAmount(c.calculated_amount), 0));
+    const netPay = this.roundMoney(totalIncome - totalDeductions);
 
     return {
       employee: this.employee,
@@ -154,7 +165,7 @@ export class PayrollCalculator {
   buildContext(attendanceData, rmvAmount) {
     // base_salary SIEMPRE es el salario del contrato (sin modificar)
     // Para fórmulas dinámicas en quincenal, el contexto expone quincenal_amount = base_salary * pct
-    const rawSalary = this.employee.base_salary || 0;
+    const rawSalary = this.toSafeAmount(this.employee.base_salary);
     const baseSalary = rawSalary; // Siempre el salario completo del contrato
 
     const workedDays = attendanceData?.worked_days || 
@@ -166,7 +177,7 @@ export class PayrollCalculator {
     // quincenal_amount: monto del adelanto = base_salary * porcentaje quincenal
     // Disponible como variable en fórmulas dinámicas
     const quincenalAmount = this.payrollType === "Quincenal"
-      ? rawSalary * (this.quincenalPct ?? 0.40)
+      ? this.roundMoney(rawSalary * this.toSafeAmount(this.quincenalPct ?? 0.40))
       : rawSalary;
 
     return {
@@ -195,12 +206,12 @@ export class PayrollCalculator {
       calculatedAmount = this.evaluateFormula(concept.calculation_formula, context);
     } else {
       // Monto fijo
-      calculatedAmount = parseFloat(concept.amount) || 0;
+      calculatedAmount = this.toSafeAmount(concept.amount);
     }
 
     return {
       ...concept,
-      calculated_amount: Math.round(calculatedAmount * 100) / 100, // Redondear a 2 decimales
+      calculated_amount: this.roundMoney(calculatedAmount), // Redondear a 2 decimales
       calculation_method: concept.is_dynamic ? 'dynamic' : 'fixed',
       applied_date: new Date().toISOString()
     };
