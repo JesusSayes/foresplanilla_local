@@ -54,9 +54,10 @@ export const create = async (req, res) => {
     }
 
     const payslip = await prisma.$transaction(async db => {
-      await validateOvertimePaymentPolicy(db, [req.body]);
-      return db.payslip.create({ data: req.body });
-    });
+      const data = { ...req.body, id: req.body.id || generate24HexId() };
+      await validateOvertimePaymentPolicy(db, [data]);
+      return db.payslip.create({ data });
+    }, { isolationLevel: 'Serializable' });
 
     res.status(201).json(payslip);
 
@@ -166,7 +167,7 @@ export const bulkCreate = async (req, res) => {
     const chunkSize = 50;
     const replaceExisting = req.query.replace === 'true';
     const persistPayslips = async (db) => {
-      await validateOvertimePaymentPolicy(db, formattedPayslips);
+      await validateOvertimePaymentPolicy(db, formattedPayslips, { replaceExisting });
       if (replaceExisting) {
         const replacementGroups = Object.values(formattedPayslips.reduce((groups, payslip) => {
           const key = `${payslip.month}-${payslip.year}-${payslip.payroll_type}`;
@@ -200,7 +201,7 @@ export const bulkCreate = async (req, res) => {
     };
 
     // Validar todo el lote antes de borrar o insertar; nunca guardar un lote parcial.
-    await prisma.$transaction(persistPayslips);
+    await prisma.$transaction(persistPayslips, { isolationLevel: 'Serializable', timeout: 60000 });
 
     console.log("bulkCreate terminado");
 

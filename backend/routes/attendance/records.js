@@ -1,4 +1,5 @@
 import express from 'express';
+import * as distribution from '../../controllers/attendance/overtimeDistributionController.js';
 const router = express.Router();
 import { correctVacationWeekends } from '../../controllers/attendance/vacationWeekendController.js';
 import controller from '../../controllers/attendance/recordController.js';
@@ -19,6 +20,9 @@ const VIEW_PERMISSIONS = [
 ];
 
 router.use(authenticateToken, loadAccessContext);
+
+router.get('/:id/overtime-distribution', requireAnyPermission(...VIEW_PERMISSIONS), attachEmployeeScope(...VIEW_PERMISSIONS), distribution.get);
+router.put('/:id/overtime-distribution', requireAnyPermission('attendance.approve_incidents', 'attendance.manage'), attachEmployeeScope('attendance.approve_incidents', 'attendance.manage'), distribution.put);
 
 router.get('/', requireAnyPermission(...VIEW_PERMISSIONS), attachEmployeeScope(...VIEW_PERMISSIONS), controller.getAll);
 router.get('/:id', requireAnyPermission(...VIEW_PERMISSIONS), attachEmployeeScope(...VIEW_PERMISSIONS), controller.getById);

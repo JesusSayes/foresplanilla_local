@@ -1,3 +1,4 @@
+import { getDistribution, overtimeBalance, approveDistributedCompensation } from '../../services/overtimeDistribution.js';
 import { attendanceDateFilter } from '../../utils/attendanceDateFilter.js';
 import prisma from "../../config/prisma.js";
 
@@ -39,7 +40,10 @@ const validateCompensationBalance = async (tx, data, excludeId) => {
   const reservedMinutes = reservations.reduce((sum, item) => sum + Math.round(Number(item.hours_to_adjust || 0) * 60), 0);
   const late = Number(data.late_minutes_to_adjust || 0);
   const hours = Number(data.hours_to_adjust || 0);
-  const availableMinutes = Math.round((Number(record.overtime_hours_25 || 0) + Number(record.overtime_hours_35 || 0)) * 60);
+  const distribution = await getDistribution(tx, record.id);
+  const availableMinutes = distribution
+    ? overtimeBalance(record, distribution).compensation_available_minutes
+    : Math.round((Number(record.overtime_hours_25 || 0) + Number(record.overtime_hours_35 || 0)) * 60);
   if (!Number.isInteger(late) || late < 0 || !Number.isFinite(hours) || hours < 0 ||
       (late === 0 && hours === 0) || late > Math.max(0, Number(record.late_minutes || 0) - reservedLate) ||
       Math.round(hours * 60) > Math.max(0, availableMinutes - reservedMinutes)) {
@@ -169,6 +173,9 @@ export const create = async (req, res) => {
       id: generate24HexId(), incident_date: incidentDate,
       review_date: review_date ? toPrismaDate(review_date) : null, ...data,
     };
+    if (data.incident_type === 'Compensación de Tardanza' && data.status !== 'Pendiente') {
+      return res.status(400).json({ error: 'Las compensaciones nuevas deben crearse pendientes de aprobación' });
+    }
     const isPendingCompensation = data.incident_type === 'Compensación de Tardanza' && data.status === 'Pendiente';
     const incident = isPendingCompensation
       ? await prisma.$transaction(async tx => {
@@ -216,6 +223,14 @@ export const update = async (req, res) => {
       ...(incident_date !== undefined && { incident_date: toPrismaDate(incident_date) }),
       ...(review_date !== undefined && { review_date: review_date ? toPrismaDate(review_date) : null }),
     };
+    if (existing.incident_type === 'Compensación de Tardanza' && data.status === 'Aprobada') {
+      const approved = await prisma.$transaction(tx => approveDistributedCompensation(tx, existing.id, updateData), { isolationLevel: 'Serializable' });
+      if (approved) return res.json(serializeIncident(approved));
+    }
+    if (existing.incident_type === 'Compensación de Tardanza' && existing.status === 'Aprobada' &&
+        await getDistribution(prisma, existing.attendance_record_id)) {
+      return res.status(409).json({ error: 'No se puede modificar una compensación distribuida ya aplicada' });
+    }
     const next = { ...existing, ...updateData };
     const needsBalanceCheck = next.incident_type === 'Compensación de Tardanza' &&
       ['Pendiente', 'Aprobada'].includes(next.status) &&
@@ -239,6 +254,10 @@ export const remove = async (req, res) => {
     const existing = await prisma.attendance_incident.findUnique({ where: { id: req.params.id } });
     if (!existing) return res.status(404).json({ error: 'Incident not found' });
     if (!canAccessEmployee(req, existing.employee_id)) return res.status(403).json({ error: 'Acceso denegado al empleado' });
+    if (existing.incident_type === 'Compensación de Tardanza' && existing.status === 'Aprobada' &&
+        await getDistribution(prisma, existing.attendance_record_id)) {
+      return res.status(409).json({ error: 'No se puede eliminar una compensación distribuida ya aplicada' });
+    }
     await prisma.attendance_incident.delete({
       where: { id: req.params.id }
     });

@@ -26,6 +26,7 @@ for (const status of ['Aprobada', 'Rechazada']) {
         update: async ({ data }) => { writes++; return { id: 'comp1', ...data }; },
       });
       mockModel(t, 'employee', { findMany: async () => [{ id: 'e1', site: scenario === 'otra sede' ? 'Cusco' : 'Lima' }] });
+      t.mock.method(prisma, '$transaction', async fn => fn({ attendance_incident: prisma.attendance_incident, $queryRawUnsafe: async () => [] }));
       const res = response(); await update(req, res);
       assert.equal(res.statusCode, scenario === 'permitido' ? 200 : 403);
       assert.equal(writes, scenario === 'permitido' ? 1 : 0);

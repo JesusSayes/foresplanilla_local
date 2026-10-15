@@ -1,3 +1,4 @@
+import { withOvertimeDistribution, validateDistributedRecordChange } from '../../services/overtimeDistribution.js';
 import { attendanceDateFilter } from '../../utils/attendanceDateFilter.js';
 import { editedAttendanceTardiness } from '../../services/editedAttendanceTardiness.js';
 import { normalizeVacationAttendance, isVacationAttendance, hasApprovedVacation } from "../../services/vacationAttendance.js";
@@ -33,7 +34,7 @@ export const getAll = async (req, res) => {
       where: req.accessibleEmployeeIds === null ? {} : { employee_id: { in: req.accessibleEmployeeIds } },
       orderBy: { [field]: desc ? 'desc' : 'asc' }
     });
-    res.json(records.map(serializeRecord));
+    res.json(await withOvertimeDistribution(prisma, records.map(serializeRecord)));
   } catch (error) {
     console.error('Error obteniendo attendance record', error);
     res.status(500).json({ error: error.message });
@@ -48,7 +49,7 @@ export const getById =  async (req, res) => {
     });
     if (!record) return res.status(404).json({ error: 'Record not found' });
     if (!canAccessEmployee(req, record.employee_id)) return res.status(403).json({ error: 'Acceso denegado al empleado' });
-    res.json(serializeRecord(record));
+    res.json((await withOvertimeDistribution(prisma, [serializeRecord(record)]))[0]);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -157,14 +158,21 @@ export const update = async (req, res) => {
     }
     data.updated_date = new Date();
 
-    const record = await prisma.attendance_record.update({
-      where: { id: req.params.id },
-      data,
-    });
+    const changesOvertime = ['employee_id', 'date', 'overtime_hours_25', 'overtime_hours_35',
+      'tardiness_compensation_minutes', 'tardiness_compensation_status'].some(field => Object.hasOwn(data, field));
+    const record = changesOvertime
+      ? await prisma.$transaction(async db => {
+          await db.$queryRawUnsafe('SELECT id FROM public.attendance_record WHERE id = $1 FOR UPDATE', req.params.id);
+          const current = await db.attendance_record.findUnique({ where: { id: req.params.id } });
+          if (!current || !canAccessEmployee(req, current.employee_id)) throw Object.assign(new Error('Asistencia no disponible'), { status: 403 });
+          await validateDistributedRecordChange(db, current, data);
+          return db.attendance_record.update({ where: { id: req.params.id }, data });
+        }, { isolationLevel: 'Serializable' })
+      : await prisma.attendance_record.update({ where: { id: req.params.id }, data });
 
     res.json(serializeRecord(record));
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(error.code === 'P2034' ? 409 : error.status || 500).json({ error: error.code === 'P2034' ? 'El saldo cambió. Actualice e intente nuevamente.' : error.message });
   }
 };
 
@@ -229,7 +237,7 @@ export const filter = async (req, res) => {
       orderBy: { [field]: desc ? 'desc' : 'asc' }
     });
 
-    res.json(records.map(serializeRecord));
+    res.json(await withOvertimeDistribution(prisma, records.map(serializeRecord)));
   } catch (error) {
     console.error('Filter records error:', error);
     res.status(500).json({ error: error.message });

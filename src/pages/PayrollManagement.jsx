@@ -734,12 +734,14 @@ export default function PayrollManagement() {
       // los minutos compensados se descuentan de las HE (primero 25%, luego 35%)
       // para evitar doble contabilización.
       const overtimeHours25Auto = empAttendance.reduce((sum, record) => {
+        if (record.overtime_payment_configured) return sum + Number(record.overtime_payment_hours_25 || 0);
         const ot25 = Number(record.overtime_hours_25 || 0);
         if (!enableTardinessCompensation || record.tardiness_compensation_status !== "Activa") return sum + ot25;
         const compHours = (record.tardiness_compensation_minutes || 0) / 60;
         return sum + Math.max(0, ot25 - Math.min(ot25, compHours));
       }, 0);
       const overtimeHours35Auto = empAttendance.reduce((sum, record) => {
+        if (record.overtime_payment_configured) return sum + Number(record.overtime_payment_hours_35 || 0);
         const ot25 = Number(record.overtime_hours_25 || 0);
         const ot35 = Number(record.overtime_hours_35 || 0);
         if (!enableTardinessCompensation || record.tardiness_compensation_status !== "Activa") return sum + ot35;

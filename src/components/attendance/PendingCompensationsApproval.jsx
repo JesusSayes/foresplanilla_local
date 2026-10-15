@@ -144,7 +144,7 @@ export default function PendingCompensationsApproval({
       );
 
       // 1. Actualizar el incidente a "Aprobada"
-      await entitiesAPI.AttendanceIncident.update(comp.id, {
+      const approved = await entitiesAPI.AttendanceIncident.update(comp.id, {
         status: "Aprobada",
         reviewed_by: `${currentEmployee.first_name} ${currentEmployee.last_name}`,
         review_date: format(new Date(), "yyyy-MM-dd"),
@@ -152,7 +152,7 @@ export default function PendingCompensationsApproval({
       });
 
       // 2. Ajustar el registro de asistencia: descontar tardanza y horas extras
-      if (record) {
+      if (record && !approved.attendance_updated) {
         const lateToDeduct = comp.late_minutes_to_adjust || 0;
         const hoursToDeduct = comp.hours_to_adjust || 0;
 
@@ -217,14 +217,14 @@ export default function PendingCompensationsApproval({
           (r) => r.id === comp.attendance_record_id
         );
 
-        await entitiesAPI.AttendanceIncident.update(comp.id, {
+        const approved = await entitiesAPI.AttendanceIncident.update(comp.id, {
           status: "Aprobada",
           reviewed_by: `${currentEmployee.first_name} ${currentEmployee.last_name}`,
           review_date: format(new Date(), "yyyy-MM-dd"),
           review_comments: "Compensación aprobada (lote)",
         });
 
-        if (record) {
+        if (record && !approved.attendance_updated) {
           const lateToDeduct = comp.late_minutes_to_adjust || 0;
           const hoursToDeduct = comp.hours_to_adjust || 0;
 
