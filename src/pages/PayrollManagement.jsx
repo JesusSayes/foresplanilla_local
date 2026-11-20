@@ -17,6 +17,7 @@ import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { todayLima, parseDateLima } from "@/lib/dateUtils";
 import { toast } from "sonner";
+import { Toaster } from "@/components/ui/sonner";
 import jsPDF from "jspdf";
 import * as XLSX from "xlsx";
 import AttendancePeriodModal from "../components/payroll/AttendancePeriodModal";
@@ -172,6 +173,8 @@ export default function PayrollManagement() {
   const [pendingAction, setPendingAction] = useState(null); // 'preview' | 'generate'
   const [showPayrollConfig, setShowPayrollConfig] = useState(false);
   const [isCalculating, setIsCalculating] = useState(false);
+  // Último fallo del cálculo de planilla: visible en la página aunque la notificación no se vea.
+  const [calculationError, setCalculationError] = useState("");
   // Inconsistencias de contrato detectadas en el cálculo: trabajadores sin contrato
   // aprobado (Vigente) aplicable al período y contratos superpuestos.
   const [contractAlerts, setContractAlerts] = useState({ noApproved: [], conflicts: [] });
@@ -660,30 +663,16 @@ export default function PayrollManagement() {
     // Evitar reentrada: si ya hay un cálculo en curso, ignorar
     if (isCalculating) return;
 
-    setIsCalculating(true);
+    setIsCalculating(true); setCalculationError("");
     try {
       // ── Forzar datos frescos con React Query para evitar valores capturados por renders anteriores ──
       // Garantiza que la primera vista previa produzca los mismos montos que las siguientes,
       // incluso tras recargar o limpiar la caché.
       const criticalKeys = [
-        ["allEmployees"],
-        ["attendanceRecords", selectedMonth, selectedYear],
-        ["payrollConcepts", selectedMonth, selectedYear],
-        ["rmv", selectedMonth, selectedYear],
-        ["allAfps"],
-        ["payrollConfig"],
-        ["payslips", selectedMonth, selectedYear],
-        ["approvedVacations"],
-        ["manualOvertime", selectedMonth, selectedYear, payrollType],
-        ["quintaCategoriaCalculos", selectedYear],
-        ["loanInstallments", selectedMonth, selectedYear],
-        ["activeLoans"],
-        ["allWorkSchedules"],
-        ["payrollHolidays"],
-        ["payrollApprovedIncidents"],
-        ["payrollIncidentTypes"],
-        ["allPayslips"],
-        medicalIncidentsQueryKey(selectedYear),
+        ["allEmployees"], ["attendanceRecords", selectedMonth, selectedYear], ["payrollConcepts", selectedMonth, selectedYear], ["rmv", selectedMonth, selectedYear], ["allAfps"],
+        ["payrollConfig"], ["payslips", selectedMonth, selectedYear], ["approvedVacations"], ["manualOvertime", selectedMonth, selectedYear, payrollType], ["quintaCategoriaCalculos", selectedYear],
+        ["loanInstallments", selectedMonth, selectedYear], ["activeLoans"], ["allWorkSchedules"], ["payrollHolidays"], ["payrollApprovedIncidents"],
+        ["payrollIncidentTypes"], ["allPayslips"], medicalIncidentsQueryKey(selectedYear),
       ];
       await Promise.all(criticalKeys.map(key => queryClient.refetchQueries({ queryKey: key, exact: true })));
 
@@ -691,8 +680,9 @@ export default function PayrollManagement() {
       // La consulta de Quinta Categoría es no bloqueante: si falla, no se aplica retención.
       const failedKey = criticalKeys.find(key => key[0] !== "quintaCategoriaCalculos" && queryClient.getQueryState(key)?.status === "error");
       if (failedKey) {
-        toast.error("Error al cargar datos de planilla. Reintente en unos segundos.");
-        return;
+        const queryError = queryClient.getQueryState(failedKey)?.error;
+        const queryDetail = queryError?.response?.data?.error || queryError?.response?.data?.message || queryError?.message || "sin detalle del servidor";
+        throw new Error(`No se pudo cargar la consulta crítica "${failedKey[0]}": ${queryDetail}. Reintente en unos segundos.`);
       }
 
       // Leer datos frescos desde la caché y sombrear las variables del closure
@@ -1115,7 +1105,10 @@ export default function PayrollManagement() {
       const medicalConflictDates = [...unpaidLeaveDates, ...absenceDaysToDiscount.map((d) => normDate(d.date)), ...attendanceForDiscounts.filter((r) => isCoveredByApprovedVacation(emp.id, r.date)).map((r) => normDate(r.date))];
       const medical = computeEmployeeMedicalSubsidy({ employeeId: emp.id, medicalRestIncidents, approvedIncidents, conflictDates: medicalConflictDates, periodStart: attendanceFrom, periodEnd: attendanceTo, payslips: allPayslipsData, payrollType, contractualWorkedDays, workedDays });
       const subsidizedDays = medical.subsidizedDays;
-      if (medical.messages.length > 0) medicalSubsidyWarnings.push(`${emp.employee_code || emp.id} ${emp.first_name} ${emp.last_name}: ${medical.messages.join(" ")}`);
+      if (medical.messages.length > 0) {
+        const workerMedicalDates = [...new Set(medicalRestIncidents.filter((incident) => incident.employee_id === emp.id && String(incident.incident_type || "").trim() === "Descanso Médico").map((incident) => normDate(incident.incident_date)).filter((date) => date && date >= attendanceFrom && date <= attendanceTo))].sort();
+        medicalSubsidyWarnings.push(`${emp.first_name || "Sin nombre"} ${emp.last_name || "Sin apellidos"} (${emp.document_type || "sin tipo de documento"} ${emp.document_number || "sin número"}, código ${emp.employee_code || "sin código"}, ID ${emp.id}) · período ${attendanceFrom} a ${attendanceTo} · fechas de descanso médico: ${workerMedicalDates.length > 0 ? workerMedicalDates.join(", ") : "sin fechas registradas en el período"}: ${medical.messages.join(" ")}`);
+      }
       
       // Horas extras y nocturnas calculadas desde los registros de asistencia del periodo.
       // horas_nocturnas: los registros de asistencia aún no cuentan con un campo dedicado,
@@ -1730,6 +1723,10 @@ export default function PayrollManagement() {
           }
         }
       });
+    } catch (error) {
+      const message = String(error?.response?.data?.error || error?.response?.data?.message || error?.message || "No se pudo calcular la planilla");
+      setPreviewData([]); setShowPreview(false); setCalculationError(message);
+      toast.error(message, { duration: 20000 });
     } finally {
       setIsCalculating(false);
     }
@@ -1900,6 +1897,7 @@ export default function PayrollManagement() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-slate-50">
+      <Toaster />
       <div className="max-w-7xl mx-auto px-6 py-8">
         <div className="mb-8 flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -2022,6 +2020,8 @@ export default function PayrollManagement() {
             </p>
           </div>
         )}
+        {calculationError && (<div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-start gap-3" role="alert">
+          <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" /><p className="text-sm text-red-700 font-medium">No se pudo generar la vista previa: {calculationError}</p></div>)}
 
         {/* ── Stats Cards ── */}
         <div className="flex flex-wrap gap-4 mb-6">

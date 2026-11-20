@@ -406,13 +406,19 @@ export const buildMedicalSubsidySnapshot = ({
     );
   }
   if (conflicts.length > 0) {
+    const conflictDetail = conflicts
+      .map((conflict) => `${conflict.date} (${(conflict.types || []).join(", ")})`)
+      .join("; ");
     messages.push(
-      `${conflicts.length} día(s) con doble clasificación (descanso médico y otra ausencia). Resuelva el conflicto: esos días no se clasificaron como 20/21.`
+      `${conflicts.length} día(s) con doble clasificación: ${conflictDetail}. Resuelva el conflicto: esos días no se clasificaron como 20/21.`
     );
   }
   if (duplicateDocuments.length > 0) {
+    const duplicateDetail = duplicateDocuments
+      .map((entry) => `${entry.date} (${(entry.documents || []).join(", ")})`)
+      .join("; ");
     messages.push(
-      `${duplicateDocuments.length} fecha(s) con más de un documento de descanso médico. Se contaron una sola vez; verifique los certificados duplicados.`
+      `${duplicateDocuments.length} fecha(s) con más de un documento de descanso médico: ${duplicateDetail}. Se contaron una sola vez; verifique los certificados duplicados.`
     );
   }
   if (alreadyPaid.size > 0) {
