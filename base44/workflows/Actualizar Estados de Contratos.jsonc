@@ -1,0 +1,47 @@
+{
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "scheduled",
+      "events": [],
+      "schedule_mode": "recurring",
+      "cron_expression": "0 0 * * *",
+      "one_time_date": null,
+      "timezone": "America/Lima",
+      "interval_value": null,
+      "interval_unit": null,
+      "interval_anchor": null,
+      "ends_type": "never",
+      "ends_on_date": null,
+      "ends_after_count": null
+    }
+  },
+  "description": "Cada d\u00eda a las 00:00 de Lima actualiza el estado de los contratos seg\u00fan sus fechas: Pendiente \u2192 Vigente al llegar su inicio, contrato anterior \u2192 Renovado cuando su renovaci\u00f3n ya comenz\u00f3, y contrato terminado sin renovaci\u00f3n \u2192 Vencido.",
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "actualizar_estados_contratos",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "actualizar_estados": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "actualizarEstadosContratos",
+            "args": {
+              "mode": "daily"
+            }
+          },
+          "then": "end",
+          "x-base44": {
+            "title": "Actualizar estados por fecha",
+            "description": "Vigencia de contratos en d\u00eda de Lima"
+          }
+        }
+      }
+    ]
+  },
+  "name": "Actualizar Estados de Contratos"
+}

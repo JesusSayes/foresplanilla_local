@@ -53,8 +53,9 @@ export default function RmvCompliancePanel({ activeRmv, rule, matches, onReview 
           <>
             <p className="text-sm text-slate-700 mb-3">
               <strong>{count}</strong> contrato{count !== 1 ? "s" : ""} vigente{count !== 1 ? "s" : ""} con sueldo base
-              menor a S/ {Number(activeRmv.amount).toFixed(2)}. Al aprobarlos se actualiza el sueldo del empleado a la RMV
-              activa y se renueva el contrato por {months} mes{months !== 1 ? "es" : ""}.
+              menor a S/ {Number(activeRmv.amount).toFixed(2)}. Al aprobarlos se crea el contrato renovado con la RMV
+              activa por {months} mes{months !== 1 ? "es" : ""}. El contrato actual se mantiene vigente hasta que la
+              renovación inicie.
             </p>
             <div className="space-y-2">
               {matches.slice(0, 5).map(({ contract, employee, baseSalary }) => (

@@ -36,7 +36,7 @@ export default function RmvComplianceModal({ open, onClose, matches, activeRmv, 
   const approveOne = async (item) => {
     updateItem(item.contract.id, { status: "saving", message: null });
     try {
-      const { newContract } = await renewContractWithRmv({
+      const { newContract, startsNow } = await renewContractWithRmv({
         contract: item.contract,
         employee: item.employee,
         activeRmv,
@@ -45,7 +45,11 @@ export default function RmvComplianceModal({ open, onClose, matches, activeRmv, 
       });
       updateItem(item.contract.id, {
         status: "done",
-        message: `Contrato ${newContract.contract_number} generado (${newContract.start_date} al ${newContract.end_date})`,
+        message: `Contrato ${newContract.contract_number} generado (${newContract.start_date} al ${newContract.end_date}) · ${
+          startsNow
+            ? "vigente desde hoy; el contrato anterior queda Renovado"
+            : "Pendiente: el contrato actual sigue vigente hasta su vencimiento"
+        }`,
       });
       return true;
     } catch (error) {
@@ -75,7 +79,7 @@ export default function RmvComplianceModal({ open, onClose, matches, activeRmv, 
 
     setProcessing(false);
     if (onCompleted) onCompleted();
-    if (ok > 0) toast.success(`${ok} contrato${ok !== 1 ? "s" : ""} actualizado${ok !== 1 ? "s" : ""} y renovado${ok !== 1 ? "s" : ""}`);
+    if (ok > 0) toast.success(`${ok} contrato${ok !== 1 ? "s" : ""} procesado${ok !== 1 ? "s" : ""}`);
     if (failed > 0) toast.error(`${failed} contrato${failed !== 1 ? "s" : ""} no se pudo${failed !== 1 ? "ieron" : ""} renovar`);
   };
 
@@ -117,9 +121,10 @@ export default function RmvComplianceModal({ open, onClose, matches, activeRmv, 
           ) : (
             <>
               <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-800">
-                Al aprobar, el sueldo base del empleado se actualiza a <strong>S/ {rmvAmount.toFixed(2)}</strong>, el
-                contrato anterior queda como <strong>Renovado</strong> y se crea el nuevo contrato vigente con esa
-                remuneración por {months} mes{months !== 1 ? "es" : ""}.
+                Al aprobar se crea el contrato renovado con <strong>S/ {rmvAmount.toFixed(2)}</strong> por{" "}
+                {months} mes{months !== 1 ? "es" : ""}. Si la renovación inicia hoy o antes, el contrato anterior queda
+                como <strong>Renovado</strong> y el sueldo del empleado se actualiza. Si inicia en el futuro, queda como{" "}
+                <strong>Pendiente</strong>: el contrato actual sigue vigente y el sueldo no se adelanta.
               </div>
 
               <div className="flex items-center gap-2 px-1">
@@ -197,7 +202,7 @@ export default function RmvComplianceModal({ open, onClose, matches, activeRmv, 
                           {status === "done" ? (
                             <Badge className="bg-green-100 text-green-700">
                               <CheckCircle className="w-3 h-3 mr-1" />
-                              Renovado
+                              Generado
                             </Badge>
                           ) : status === "error" ? (
                             <Badge className="bg-red-100 text-red-700">

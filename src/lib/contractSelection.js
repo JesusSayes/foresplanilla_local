@@ -23,6 +23,15 @@ export const isCancelledContract = (contract) => {
 export const isApprovedContract = (contract) =>
   String(contract?.status || "").trim().toLowerCase() === "vigente";
 
+/**
+ * Contrato que terminó (con renovación iniciada o sin ella). Representa el vínculo
+ * laboral de un período ya liquidado, aunque su estado actual ya no sea "Vigente".
+ */
+export const isHistoricalContract = (contract) => {
+  const s = String(contract?.status || "").trim().toLowerCase();
+  return s === "renovado" || s === "vencido";
+};
+
 const sortByStartDesc = (contracts) =>
   [...contracts].sort((a, b) => String(startOf(b) || "1900-01-01").localeCompare(String(startOf(a) || "1900-01-01")));
 
@@ -82,16 +91,17 @@ export const pickContractForPeriod = (contracts, periodStartStr, periodEndStr) =
   const periodStart = normDate(periodStartStr);
   const periodEnd = normDate(periodEndStr);
 
-  // Un contrato "Renovado" también representa el vínculo laboral del período, aunque
-  // su estado no sea "Vigente": su renovación ya está firmada. Se considera solo para
-  // la selección por solapamiento y siempre detrás de los aprobados, para no quitarles
-  // prioridad; la rama de respaldo (ningún contrato solapa el período) sigue leyendo
-  // `candidates`, de modo que un Renovado FUERA del período siga generando advertencia.
-  const renewedCandidates = approved.length > 0
-    ? sortByStartDesc(list.filter((c) => String(c?.status || "").trim().toLowerCase() === "renovado"))
+  // Un contrato "Renovado" o "Vencido" también representa el vínculo laboral del período
+  // que cubrió: un cambio de estado actual no debe ocultar el contrato de una planilla
+  // histórica. Se consideran solo para la selección por solapamiento y siempre detrás de
+  // los aprobados, para no quitarles prioridad; la rama de respaldo (ningún contrato
+  // solapa el período) sigue leyendo `candidates`, de modo que un contrato histórico
+  // FUERA del período siga generando advertencia.
+  const historicalCandidates = approved.length > 0
+    ? sortByStartDesc(list.filter(isHistoricalContract))
     : [];
 
-  const overlapping = [...candidates, ...renewedCandidates].filter((c) => {
+  const overlapping = [...candidates, ...historicalCandidates].filter((c) => {
     const start = startOf(c);
     if (!start) return false;
     if (periodEnd && start > periodEnd) return false;
@@ -102,10 +112,9 @@ export const pickContractForPeriod = (contracts, periodStartStr, periodEndStr) =
 
   if (overlapping.length > 0) {
     const contract = overlapping[0];
-    // Un contrato "Renovado" autoriza la remuneración del período igual que uno
-    // "Vigente"; el respaldo de más abajo mantiene el criterio estricto.
-    const contractApproved = isApprovedContract(contract) ||
-      String(contract?.status || "").trim().toLowerCase() === "renovado";
+    // Un contrato "Renovado" o "Vencido" autoriza la remuneración del período que cubrió
+    // igual que uno "Vigente"; el respaldo de más abajo mantiene el criterio estricto.
+    const contractApproved = isApprovedContract(contract) || isHistoricalContract(contract);
     return {
       contract,
       overlaps: overlapping.slice(1),

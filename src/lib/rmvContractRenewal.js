@@ -19,10 +19,7 @@ function toIso(date) {
 }
 
 export function todayIso() {
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${now.getFullYear()}-${month}-${day}`;
+  return new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" });
 }
 
 function addMonthsIso(isoDate, months) {
@@ -48,11 +45,14 @@ export async function renewContractWithRmv({ contract, employee, activeRmv, mont
   }
 
   const today = todayIso();
-  // Igual que el flujo de renovación existente: el nuevo contrato inicia el día
-  // siguiente al vencimiento del anterior (o hoy si el contrato no tiene fin).
-  const startDate = nextDayIso(contract.end_date || today);
+  // La renovación inicia el día siguiente al vencimiento del anterior; un contrato
+  // sin fecha de fin se reemplaza de inmediato (inicia hoy).
+  const startDate = contract.end_date ? nextDayIso(contract.end_date) : today;
   const newEndDate = addMonthsIso(startDate, months || 12);
   const stamp = today.replace(/-/g, "");
+  // Una renovación futura queda Pendiente: no adelanta el estado del contrato actual
+  // ni la remuneración del trabajador.
+  const startsNow = startDate <= today;
 
   const newContract = await base44.entities.Contract.create({
     employee_id: contract.employee_id,
@@ -73,13 +73,17 @@ export async function renewContractWithRmv({ contract, employee, activeRmv, mont
     benefits: contract.benefits,
     trial_period_days: 0,
     renewable: contract.renewable,
-    status: "Vigente",
+    status: startsNow ? "Vigente" : "Pendiente",
     signed_date: today,
     notes: `[RENOVACIÓN POR RMV] Renovación del contrato ${contract.contract_number || contract.id}. Sueldo base actualizado a la RMV vigente (S/ ${rmvAmount.toFixed(2)})${userEmail ? ` · Aprobado por: ${userEmail}` : ""}.`,
   });
 
-  await base44.entities.Contract.update(contract.id, { status: "Renovado" });
-  await base44.entities.Employee.update(employee.id, { base_salary: rmvAmount });
+  // El contrato anterior solo se cierra y el sueldo del empleado solo cambia cuando
+  // la renovación ya rige. El contrato que todavía está vigente conserva estado y fechas.
+  if (startsNow) {
+    await base44.entities.Contract.update(contract.id, { status: "Renovado" });
+    await base44.entities.Employee.update(employee.id, { base_salary: rmvAmount });
+  }
 
-  return { newContract, rmvAmount };
+  return { newContract, rmvAmount, startsNow };
 }

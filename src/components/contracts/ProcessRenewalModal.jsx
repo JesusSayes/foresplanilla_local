@@ -14,6 +14,7 @@ import {
 import { format, differenceInDays, addMonths } from "date-fns";
 import { es } from "date-fns/locale";
 import { toast } from "sonner";
+import { normContractDate, isCancelledContractStatus } from "@/lib/contractLifecycle";
 
 const PHASE_SELECT = "select";
 const PHASE_RUNNING = "running";
@@ -54,8 +55,19 @@ export default function ProcessRenewalModal({
   // Contratos candidatos: vigentes con fecha de vencimiento que coinciden con al menos una regla activa
   const candidateContracts = useMemo(() => {
     const today = new Date();
+    // Un contrato que ya venció sigue siendo candidato si es el último del trabajador:
+    // el motor diario lo marca "Vencido" cuando termina sin renovación iniciada.
+    const latestStart = new Map();
+    (contracts || []).forEach(c => {
+      if (!c.employee_id || isCancelledContractStatus(c.status)) return;
+      const start = normContractDate(c.start_date) || "";
+      if (start > (latestStart.get(c.employee_id) || "")) latestStart.set(c.employee_id, start);
+    });
     return (contracts || [])
-      .filter(c => c.end_date && c.status === "Vigente")
+      .filter(c => c.end_date && (
+        c.status === "Vigente" ||
+        (c.status === "Vencido" && (normContractDate(c.start_date) || "") === (latestStart.get(c.employee_id) || ""))
+      ))
       .map(c => {
         const endDate = new Date(c.end_date);
         const daysUntilExpiration = differenceInDays(endDate, today);

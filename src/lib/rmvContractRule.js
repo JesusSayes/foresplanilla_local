@@ -1,5 +1,8 @@
 // Regla de contratos: sueldo base del empleado (Financiero) menor que la RMV activa.
 
+import { todayLima } from "@/lib/dateUtils";
+import { contractCoversDate } from "@/lib/contractSelection";
+
 export const BELOW_RMV_RULE_TYPE = "below_rmv";
 
 export function ruleTypeOf(rule) {
@@ -32,8 +35,11 @@ export function findContractsBelowRmv({ contracts, employees, activeRmv, rule })
   const seenEmployees = new Set();
   const matches = [];
 
+  // Solo contratos que rigen HOY por fecha: un contrato futuro marcado "Vigente" no se
+  // renueva ni adelanta remuneración.
+  const today = todayLima();
   const vigentes = (contracts || [])
-    .filter(c => c.status === "Vigente" && c.employee_id)
+    .filter(c => c.status === "Vigente" && c.employee_id && contractCoversDate(c, today))
     .filter(c => types.length === 0 || types.includes(c.contract_type))
     .sort((a, b) => String(b.start_date || "").localeCompare(String(a.start_date || "")));
 
