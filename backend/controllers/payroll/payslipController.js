@@ -2,6 +2,7 @@ import { validateMedicalPayroll } from '../../services/medicalPayrollValidation.
 import { applyLoanInstallments, revertLoanInstallments } from "../../services/loanPayroll.js";
 import prisma from "../../config/prisma.js";
 import { validateOvertimePaymentPolicy } from "../../services/overtimePaymentPolicy.js";
+import { loadAuthorizedOvertimeRecordIds } from "../../services/payrollOvertimeAuthorization.js";
 import { canAccessEmployee, employeeScopeWhere } from "../../middleware/authorization.js";
 
 import { generate24HexId } from '../../utils/idGenerator.js'
@@ -9,6 +10,27 @@ import { generate24HexId } from '../../utils/idGenerator.js'
 const MODEL = prisma.payslip;
 const changesLoanSchedule = data => ['loan_deduction', 'employee_id', 'month', 'year', 'payroll_type']
   .some(field => Object.hasOwn(data, field));
+
+export const overtimeEligibility = async (req, res) => {
+  try {
+    const { employee_ids, date_from, date_to } = req.body;
+    const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+      Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+    if (!Array.isArray(employee_ids) || employee_ids.some(id => typeof id !== 'string' || !id) ||
+        !validDate(date_from) || !validDate(date_to) || date_from > date_to) {
+      return res.status(400).json({ error: 'Empleados o período de asistencia inválidos' });
+    }
+    if (employee_ids.some(id => !canAccessEmployee(req, id))) {
+      return res.status(403).json({ error: 'Acceso denegado al empleado' });
+    }
+    const ids = await prisma.$transaction(db =>
+      loadAuthorizedOvertimeRecordIds(db, [...new Set(employee_ids)], date_from, date_to),
+    { isolationLevel: 'RepeatableRead' });
+    res.json({ attendance_record_ids: ids });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
 
 export const getAll = async (req, res) => {
   try {
@@ -422,6 +444,7 @@ export const filter = async (req, res) => {
 };
 
 const controller = {
+  overtimeEligibility,
   getAll,
   getById,
   create,

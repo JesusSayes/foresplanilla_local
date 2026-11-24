@@ -24,10 +24,14 @@ for (const [name, record, incidents, schedule, expected] of [
 
 test('planilla mixta respeta jornadas de pago y rechaza exceso por compensación', async () => {
   const db = { $queryRawUnsafe: async sql => {
+    if (sql.includes('FROM employee')) return [{ id: 'e1' }];
+    if (sql.includes('FROM work_schedule')) return [{ employee_id: 'e1', is_active: true, overtime_authorized: true }];
+    if (sql.includes('FROM overtime_alert')) return [];
+    if (sql.includes('SELECT id, employee_id, date')) return [{ id: 'a1', employee_id: 'e1', date: '2026-10-01', overtime_authorized: true }];
     assert.match(sql, /overtime_destination/);
-    if (sql.includes('horasextrasmanual')) return [{ overtime_hours_25: 0, overtime_minutes_25: 30 }];
+    if (sql.includes('horasextrasmanual')) return [{ attendance_record_id: 'a1', overtime_hours_25: 0, overtime_minutes_25: 30 }];
     assert.match(sql, /overtime_authorized = true/);
-    return [{ overtime_hours_25: 1, overtime_hours_35: 0 }];
+    return [{ id: 'a1', overtime_hours_25: 1, overtime_hours_35: 0 }];
   } };
   const slip = { employee_id: 'e1', year: 2026, month: 10, payroll_type: 'Mensual', overtime_hours_25: 1.5, overtime_pay: 30 };
   await validateOvertimePaymentPolicy(db, [slip]);
@@ -48,11 +52,15 @@ test('exportación conserva apellidos compuestos y ceros del documento', () => {
 
 test('HE manuales adicionales se pagan sin convertir las HE automáticas de compensación', async () => {
   const db = { $queryRawUnsafe: async sql => {
+    if (sql.includes('FROM employee')) return [{ id: 'e1' }];
+    if (sql.includes('FROM work_schedule')) return [{ employee_id: 'e1', is_active: true, overtime_authorized: true }];
+    if (sql.includes('FROM overtime_alert')) return [];
+    if (sql.includes('SELECT id, employee_id, date')) return [{ id: 'a1', employee_id: 'e1', date: '2026-09-01', overtime_authorized: true }];
     if (sql.includes('horasextrasmanual')) {
       assert.match(sql, /m.status = 'Activo'/);
       assert.match(sql, /a.overtime_authorized = true/);
       assert.doesNotMatch(sql, /a.overtime_destination/);
-      return [{ overtime_hours_25: '1.00', overtime_minutes_25: 30 }];
+      return [{ attendance_record_id: 'a1', overtime_hours_25: '1.00', overtime_minutes_25: 30 }];
     }
     assert.match(sql, /overtime_destination, 'pago'\) = 'pago'/);
     return []; // Jornada de compensación: sus horas automáticas no se pagan.
@@ -62,14 +70,28 @@ test('HE manuales adicionales se pagan sin convertir las HE automáticas de comp
   await assert.rejects(validateOvertimePaymentPolicy(db, [{ ...slip, overtime_hours_25: 2 }]), { status: 409 });
 });
 
+test('preview excluye las HE guardadas si el backend no confirma autorización vigente', () => {
+  const source = readFileSync(new URL('../../src/pages/PayrollManagement.jsx', import.meta.url), 'utf8');
+  const start = source.indexOf('      const otPayableRecords =');
+  const end = source.indexOf('      const journeyById =', start);
+  const calculate = new Function('empAttendance', 'authorizedOvertimeIds', 'enableTardinessCompensation',
+    source.slice(start, end) + '\nreturn overtimeHours25Auto + overtimeHours35Auto;');
+  const records = [{ id: 'a1', overtime_authorized: true, overtime_destination: 'pago', overtime_hours_25: 0.17 }];
+  assert.equal(calculate(records, new Set(), false), 0);
+  assert.equal(calculate(records, new Set(['a1']), false), 0.17);
+  assert.equal(calculate([{ ...records[0], overtime_destination: 'compensacion' }], new Set(['a1']), false), 0);
+});
+
 test('preview paga manuales autorizadas de compensación y excluye jornadas ausentes o no autorizadas', () => {
   const source = readFileSync(new URL('../../src/pages/PayrollManagement.jsx', import.meta.url), 'utf8');
   const start = source.indexOf('      const journeyById =');
   const end = source.indexOf('      const manualOT25 =', start);
-  const filter = new Function('empAttendance', 'manualOvertimeRecords', 'emp', source.slice(start, end) + '\nreturn empManualOT;');
+  const runFilter = new Function('empAttendance', 'manualOvertimeRecords', 'emp', 'authorizedOvertimeIds', source.slice(start, end) + '\nreturn empManualOT;');
+  const filter = (records, manual, employee) => runFilter(records, manual, employee, new Set(['a1']));
   const manual = { employee_id: 'e1', attendance_record_id: 'a1', status: 'Activo', overtime_destination: 'pago' };
   const attendance = { id: 'a1', overtime_destination: 'compensacion', overtime_authorized: true, status: 'Completo' };
   assert.deepEqual(filter([attendance], [manual], { id: 'e1' }), [manual]);
+  assert.deepEqual(runFilter([attendance], [manual], { id: 'e1' }, new Set()), []);
   for (const journey of [[], [{ ...attendance, overtime_authorized: false }], [{ ...attendance, status: 'Vacaciones' }]]) {
     assert.deepEqual(filter(journey, [manual], { id: 'e1' }), []);
   }

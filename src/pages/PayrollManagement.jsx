@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useAuth } from "@/lib/AuthContext";
 import { entitiesAPI } from "@/api/entitiesClient";
+import localClient from "@/api/localClient";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -763,6 +764,16 @@ export default function PayrollManagement() {
     // Excluir empleados que el usuario haya quitado
     filteredEmployees = filteredEmployees.filter(emp => !excludedEmployees.includes(emp.id));
 
+    const { data: overtimeEligibility } = await localClient.post('/api/payroll/payslips/overtime-eligibility', {
+      employee_ids: filteredEmployees.map(emp => emp.id),
+      date_from: attendanceFrom,
+      date_to: attendanceTo,
+    });
+    if (!Array.isArray(overtimeEligibility?.attendance_record_ids)) {
+      throw new Error('No se pudo verificar la autorización de horas extras. Reintente el cálculo.');
+    }
+    const authorizedOvertimeIds = new Set(overtimeEligibility.attendance_record_ids);
+
     // Cargar contratos para recuperar el salario histórico correspondiente al período.
     const allContracts = filteredEmployees.length > 0
       ? await withRetry(() => entitiesAPI.Contract.list("-start_date"))
@@ -1095,7 +1106,8 @@ export default function PayrollManagement() {
       // pago y de las bases de cálculo, conservando su saldo para compensar tardanzas.
       // Seleccionar "pago" NO autoriza automáticamente las horas.
       const otPayableRecords = empAttendance.filter(record =>
-        (record.overtime_destination || "pago") === "pago" && record.overtime_authorized === true
+        (record.overtime_destination || "pago") === "pago" && record.overtime_authorized === true &&
+        authorizedOvertimeIds.has(record.id)
       );
       // Horas extras efectivas: si un registro tiene compensación de tardanza activa,
       // los minutos compensados se descuentan de las HE (primero 25%, luego 35%)
@@ -1125,7 +1137,7 @@ export default function PayrollManagement() {
         if (r.employee_id !== emp.id) return false;
         if (r.status !== "Activo") return false;
         if ((r.overtime_destination || "pago") !== "pago") return false;
-        if (!r.attendance_record_id) return true; // sin jornada: validado al registrar
+        if (!authorizedOvertimeIds.has(r.attendance_record_id)) return false;
         const journey = journeyById.get(r.attendance_record_id);
         return journey?.overtime_authorized === true && journey.status !== "Vacaciones";
       });

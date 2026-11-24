@@ -10,15 +10,20 @@ const response = () => ({ statusCode: 200, status(code) { this.statusCode = code
 const record = { id: 'p1', employee_id: 'e1', year: 2026, month: 10, overtime_pay: 100, total_income: 1100, net_pay: 1000, status: 'Calculada' };
 const request = body => ({ body, params: { id: 'p1' }, query: {}, accessibleEmployeeIds: ['e1', 'e2'], user: { id: 'u1', email: 'test@example.com' } });
 const model = (t, name, value) => { const original = prisma[name]; prisma[name] = value; t.after(() => { prisma[name] = original; }); };
-const setup = (t, mode = 'compensation_only', currentRecord = record) => {
+const setup = (t, mode = 'compensation_only', currentRecord = record, scheduleAuthorized = true) => {
   const writes = [];
   const db = {
     $queryRawUnsafe: async (sql, id) => {
       assert.match(sql, /FOR SHARE/);
+      if (sql.includes('FROM employee')) return id.map(employeeId => ({ id: employeeId, department_name: 'Área de prueba' }));
+      if (sql.includes('FROM work_schedule')) return [{ department_name: 'Área de prueba', is_active: true, overtime_authorized: scheduleAuthorized }];
+      if (sql.includes('FROM overtime_alert')) return [];
+      if (sql.includes('SELECT id, employee_id, date')) return id.filter(employeeId => mode === 'payment' || employeeId === 'e2')
+        .map(employeeId => ({ id: `a-${employeeId}`, employee_id: employeeId, date: '2026-10-01', overtime_authorized: true }));
       if (sql.includes('horasextrasmanual')) return [];
       assert.match(sql, /overtime_destination/);
       assert.match(sql, /overtime_authorized = true/);
-      return mode === 'payment' || id === 'e2' ? [{ overtime_hours_25: 2, overtime_hours_35: 1 }] : [];
+      return mode === 'payment' || id === 'e2' ? [{ id: `a-${id}`, overtime_hours_25: 2, overtime_hours_35: 1 }] : [];
     },
     payslip: {
       findUnique: async () => currentRecord,
@@ -33,6 +38,20 @@ const setup = (t, mode = 'compensation_only', currentRecord = record) => {
   t.mock.method(prisma, '$transaction', async fn => fn(db));
   return { db, writes };
 };
+
+for (const [name, handler, body] of [
+  ['crear', create, record], ['reemplazar lote', bulkCreate, [record]],
+  ['aprobar', update, { status: 'Aprobada' }],
+  ['pagar lote', bulkUpdate, [{ id: 'p1', status: 'Pagada' }]],
+]) test(`${name}: bloquea horas guardadas cuando el horario ya no autoriza y no hay excepción`, async t => {
+  const { writes } = setup(t, 'payment', record, false);
+  const req = request(body); req.query.replace = 'true';
+  const res = response();
+  await handler(req, res);
+  assert.equal(res.statusCode, 409);
+  assert.match(res.body.error || res.body.message, /autorización del horario/);
+  assert.deepEqual(writes, []);
+});
 
 for (const [name, handler, body] of [
   ['crear', create, record],
