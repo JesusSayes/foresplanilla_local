@@ -515,6 +515,8 @@ export default function PayslipPreview({ payslip, employee, companyInfo, showPri
   const totalIngresosDisplay = ingresos.reduce((s, r) => s + Math.abs(r.amount), 0);
   const totalDescuentosDisplay = [...descuentos, ...aportTrab].reduce((s, r) => s + Math.abs(r.amount), 0);
   const netoCalculado = totalIngresosDisplay - totalDescuentosDisplay;
+  // Capital desembolsado por planilla: se suma una sola vez al importe a entregar.
+  const disbursementInPayment = payslipDisbursementAmount(payslip);
 
   return (
     <div className="bg-white rounded-xl border-2 border-slate-200 shadow-xl overflow-hidden">
@@ -737,9 +739,28 @@ export default function PayslipPreview({ payslip, employee, companyInfo, showPri
               <td className="border border-slate-300 px-2 py-2"></td>
               <td className="border border-slate-300 px-2 py-2 text-right font-bold text-indigo-700 text-base">S/ {fmt(netoCalculado)}</td>
             </tr>
+            {disbursementInPayment > 0 && (
+              <>
+                <tr className="bg-slate-50">
+                  <td colSpan={2} className="border border-slate-300 px-2 py-1 text-right font-semibold text-slate-700">Desembolso de préstamo (por planilla)</td>
+                  <td className="border border-slate-300 px-2 py-1"></td>
+                  <td className="border border-slate-300 px-2 py-1"></td>
+                  <td className="border border-slate-300 px-2 py-1 text-right font-semibold text-slate-800">S/ {fmt(disbursementInPayment)}</td>
+                </tr>
+                <tr className="bg-indigo-50 border-t-2 border-indigo-300">
+                  <td colSpan={2} className="border border-slate-300 px-2 py-2 font-bold text-slate-900">Total a Entregar</td>
+                  <td className="border border-slate-300 px-2 py-2"></td>
+                  <td className="border border-slate-300 px-2 py-2"></td>
+                  <td className="border border-slate-300 px-2 py-2 text-right font-bold text-indigo-700 text-base">S/ {fmt(netoCalculado + disbursementInPayment)}</td>
+                </tr>
+              </>
+            )}
           </tbody>
         </table>
       </div>
+
+      {/* Desembolso de préstamo: capital entregado, separado de la cuota descontada */}
+      <PayslipDisbursementBlock payslip={payslip} />
 
       {/* ── Sección 3: Aportes del Empleador ── */}
       {aportEmpl.length > 0 && (

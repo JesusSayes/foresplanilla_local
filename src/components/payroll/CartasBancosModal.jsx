@@ -21,7 +21,9 @@ export default function CartasBancosModal({ grupo, allEmployees, companyInfo, ba
       if (!map[bankName]) {
         map[bankName] = { bankName, items: [], total: 0 };
       }
-      const neto = safePayrollNumber(p.net_pay);
+      // Importe a abonar: neto de la remuneración más el capital de préstamo
+      // desembolsado por planilla (se entrega al trabajador en este período).
+      const neto = safePayrollNumber(p.net_pay) + safePayrollNumber(p.loan_disbursement);
       map[bankName].items.push({ payslip: p, employee: emp, neto });
       map[bankName].total += neto;
     });

@@ -5,6 +5,7 @@ import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { toast } from "sonner";
 import { safePayrollNumber } from "@/lib/payrollUtils";
+import { payslipDisbursementAmount } from "@/lib/loanDisbursement";
 
 // Resumen general de la planilla: una línea por trabajador con su neto a pagar.
 export const generatePayrollSummaryPDF = ({ payrollType, month, year, payslips = [], allEmployees = [] }) => {
@@ -35,15 +36,23 @@ export const generatePayrollSummaryPDF = ({ payrollType, month, year, payslips =
     doc.text(`Salario Base: S/ ${safePayrollNumber(payslip.base_salary).toFixed(2)}`, 14, yPos + 6);
     doc.text(`Total Descuentos: S/ ${safePayrollNumber(payslip.total_deductions).toFixed(2)}`, 100, yPos + 6);
     doc.text(`Neto a Pagar: S/ ${safePayrollNumber(payslip.net_pay).toFixed(2)}`, 14, yPos + 12);
+    const desembolso = payslipDisbursementAmount(payslip);
+    if (desembolso > 0) {
+      doc.text(`Desembolso de préstamo: S/ ${desembolso.toFixed(2)}`, 100, yPos + 12);
+    }
 
     doc.line(14, yPos + 16, pageWidth - 14, yPos + 16);
     yPos += 22;
   });
 
   const totalNeto = payslips.reduce((sum, p) => sum + safePayrollNumber(p.net_pay), 0);
+  const totalDesembolsos = payslips.reduce((sum, p) => sum + payslipDisbursementAmount(p), 0);
   doc.setFontSize(12);
   doc.setFont(undefined, 'bold');
   doc.text(`Total General: S/ ${totalNeto.toFixed(2)}`, 14, yPos + 5);
+  if (totalDesembolsos > 0) {
+    doc.text(`Total a Entregar (incluye desembolsos): S/ ${(totalNeto + totalDesembolsos).toFixed(2)}`, 14, yPos + 12);
+  }
 
   doc.save(`Planilla_${payrollType}_${month}_${year}.pdf`);
   toast.success("PDF generado exitosamente");
@@ -118,6 +127,20 @@ export const generatePayslipPDF = async (payslip, employee) => {
   doc.setFont(undefined, 'bold');
   doc.text("NETO A PAGAR:", 14, yPos);
   doc.text(`S/ ${safePayrollNumber(payslip.net_pay).toFixed(2)}`, 160, yPos, { align: "right" });
+
+  // Desembolso de préstamo (capital entregado por planilla): ajeno a la remuneración.
+  const desembolsoPlanilla = payslipDisbursementAmount(payslip);
+  if (desembolsoPlanilla > 0) {
+    yPos += 10;
+    doc.setFontSize(11);
+    doc.setFont(undefined, 'normal');
+    doc.text("Desembolso de préstamo (por planilla):", 14, yPos);
+    doc.text(`S/ ${desembolsoPlanilla.toFixed(2)}`, 160, yPos, { align: "right" });
+    yPos += 7;
+    doc.setFont(undefined, 'bold');
+    doc.text("TOTAL A ENTREGAR:", 14, yPos);
+    doc.text(`S/ ${(safePayrollNumber(payslip.net_pay) + desembolsoPlanilla).toFixed(2)}`, 160, yPos, { align: "right" });
+  }
 
   doc.save(`Boleta_${employee.employee_code}_${payslip.period}.pdf`);
   toast.success("Boleta generada");

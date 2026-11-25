@@ -48,7 +48,7 @@ export function sanitizePayslip(payslip) {
     "base_salary", "family_allowance", "overtime_pay", "bonuses",
     "commissions", "other_income", "total_income",
     "pension_deduction", "health_insurance", "income_tax",
-    "tardiness_discount", "absence_discount", "loan_deduction",
+    "tardiness_discount", "absence_discount", "loan_deduction", "loan_disbursement",
     "advance_deduction", "other_deductions", "total_deductions",
     "net_pay",
   ];
