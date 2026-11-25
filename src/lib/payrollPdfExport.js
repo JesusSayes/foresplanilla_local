@@ -5,7 +5,7 @@ import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { toast } from "sonner";
 import { safePayrollNumber } from "@/lib/payrollUtils";
-import { payslipDisbursementAmount } from "@/lib/loanDisbursement";
+import { payslipDisbursementAmount, payslipInformativeDisbursement } from "@/lib/loanDisbursement";
 
 // Resumen general de la planilla: una línea por trabajador con su neto a pagar.
 export const generatePayrollSummaryPDF = ({ payrollType, month, year, payslips = [], allEmployees = [] }) => {
@@ -140,6 +140,16 @@ export const generatePayslipPDF = async (payslip, employee) => {
     doc.setFont(undefined, 'bold');
     doc.text("TOTAL A ENTREGAR:", 14, yPos);
     doc.text(`S/ ${(safePayrollNumber(payslip.net_pay) + desembolsoPlanilla).toFixed(2)}`, 160, yPos, { align: "right" });
+  }
+
+  // Capital ya entregado: solo informativo, no altera el total a entregar.
+  const desembolsoInformativo = payslipInformativeDisbursement(payslip);
+  if (desembolsoInformativo > 0) {
+    yPos += desembolsoPlanilla > 0 ? 10 : 7;
+    doc.setFontSize(10);
+    doc.setFont(undefined, 'normal');
+    doc.text("Préstamo ya entregado — informativo:", 14, yPos);
+    doc.text(`S/ ${desembolsoInformativo.toFixed(2)}`, 160, yPos, { align: "right" });
   }
 
   doc.save(`Boleta_${employee.employee_code}_${payslip.period}.pdf`);

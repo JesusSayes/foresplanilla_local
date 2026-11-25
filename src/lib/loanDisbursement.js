@@ -84,24 +84,41 @@ export const payslipTotalToDeliver = (payslip) =>
 
 export const buildDisbursementEntry = (loan) => {
   const amount = roundMoney(safePayrollNumber(loan?.amount));
+  const method = loan?.disbursement_method || "";
+  const confirmed = Boolean(loan?.disbursement_confirmed);
   return {
     loan_id: loan?.id || "",
     loan_amount: amount,
     amount,
     date: loan?.disbursement_date || "",
-    method: loan?.disbursement_method || "",
-    includes_in_payment: loan?.disbursement_method === DISBURSEMENT_METHOD_PAYROLL,
-    confirmed: Boolean(loan?.disbursement_confirmed),
+    method,
+    // Solo se suma al pago cuando la entrega es por planilla y todavía no está
+    // confirmada. Una entrega ya confirmada se informa en la boleta: el capital
+    // no se vuelve a pagar, pero tampoco desaparece de la boleta del período.
+    includes_in_payment: method === DISBURSEMENT_METHOD_PAYROLL && !confirmed,
+    confirmed,
   };
+};
+
+// Etiqueta del efecto en el pago, compartida por la vista previa, la impresión,
+// el PDF y el Excel. Un préstamo confirmado conserva su modalidad original y se
+// informa como ya entregado, aunque esa modalidad sea "Por planilla".
+export const disbursementEffectLabel = (item) => {
+  if (item?.includes_in_payment) return "Se suma al total a entregar";
+  if (item?.confirmed || item?.method === DISBURSEMENT_METHOD_PAYROLL) return "Préstamo ya entregado — informativo";
+  return "Informativo: no se suma al neto";
 };
 
 // Resumen que se guarda en la boleta: préstamo, fecha, modalidad y monto.
 export const buildDisbursementSummary = (items = []) => {
   if (!Array.isArray(items) || items.length === 0) return null;
   const inPayment = items.filter(i => i.includes_in_payment);
+  // Se conserva la modalidad original registrada en el préstamo: un desembolso
+  // confirmado "Por planilla" no se reclasifica como entregado fuera de planilla.
+  const methods = [...new Set(items.map(i => i.method).filter(Boolean))];
   return {
     date: items[0].date || "",
-    method: inPayment.length > 0 ? DISBURSEMENT_METHOD_PAYROLL : DISBURSEMENT_METHOD_OUTSIDE,
+    method: methods.length === 1 ? methods[0] : "",
     amount: sumItems(inPayment),
     informative_amount: sumItems(items.filter(i => !i.includes_in_payment)),
     includes_in_payment: inPayment.length > 0,
@@ -120,10 +137,12 @@ export const buildDisbursementsByEmployee = ({ loans = [], payslips = [], month,
 
     const ctx = { month, year, payrollType, employeeId: loan.employee_id };
 
-    // Ya incorporado en una boleta que no se va a reemplazar: no repetirlo.
+    // Ya incorporado en una boleta vigente: no repetirlo. Si esa boleta ya no
+    // existe (asociación huérfana) la comprobación no bloquea, para que el capital
+    // confirmado se siga informando en la boleta del período del desembolso.
     if (loan.disbursement_payslip_id) {
       const owner = (payslips || []).find(p => p.id === loan.disbursement_payslip_id);
-      if (!owner || !isReplaceable(owner) || !samePayroll(owner, ctx)) return;
+      if (owner && (!isReplaceable(owner) || !samePayroll(owner, ctx))) return;
     }
 
     // Respaldo: si otra boleta ya contiene este desembolso, no repetirlo.

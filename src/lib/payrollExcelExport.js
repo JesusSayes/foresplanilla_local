@@ -5,7 +5,7 @@ import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { toast } from "sonner";
 import { safePayrollNumber, roundMoney } from "@/lib/payrollUtils";
-import { payslipDisbursementAmount } from "@/lib/loanDisbursement";
+import { payslipDisbursementAmount, payslipInformativeDisbursement } from "@/lib/loanDisbursement";
 import {
   getCostFromSummary,
   computeDedupedTotalIncome,
@@ -91,6 +91,7 @@ export const exportPayslipsToExcel = (payslipsData, allEmployees = [], filename,
       "Desc. Adelanto": safeNum(p.advance_deduction),
       "Desc. Préstamo": safeNum(p.loan_deduction),
       "Desembolso Préstamo": desembolsoPlanilla,
+      "Préstamo ya Entregado (Informativo)": roundMoney(payslipInformativeDisbursement(p)),
       "Otros Descuentos": safeNum(p.other_deductions),
       "Total Descuentos": safeNum(p.total_deductions),
       "Neto a Pagar": netoPagar,

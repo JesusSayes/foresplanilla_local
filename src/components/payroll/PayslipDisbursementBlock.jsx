@@ -1,6 +1,6 @@
 import React from "react";
 import { safePayrollNumber } from "@/lib/payrollUtils";
-import { payslipDisbursementItems } from "@/lib/loanDisbursement";
+import { payslipDisbursementItems, disbursementEffectLabel } from "@/lib/loanDisbursement";
 
 const fmtDate = (value) => {
   if (!value) return "—";
@@ -35,7 +35,7 @@ export default function PayslipDisbursementBlock({ payslip }) {
                 S/ {Math.abs(safePayrollNumber(item.amount)).toFixed(2)}
               </td>
               <td className="border border-slate-200 px-2 py-1 text-slate-600">
-                {item.includes_in_payment ? "Se suma al total a entregar" : "Informativo: no se suma al neto"}
+                {disbursementEffectLabel(item)}
               </td>
             </tr>
           ))}

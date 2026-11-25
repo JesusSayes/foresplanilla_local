@@ -6,7 +6,7 @@ import { es } from "date-fns/locale";
 import { Printer, Copy, AlertTriangle, ExternalLink } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { Link } from "react-router-dom";
-import { payslipDisbursementItems, payslipDisbursementAmount } from "@/lib/loanDisbursement";
+import { payslipDisbursementItems, payslipDisbursementAmount, disbursementEffectLabel } from "@/lib/loanDisbursement";
 import PayslipDisbursementBlock from "@/components/payroll/PayslipDisbursementBlock";
 
 const fmt = (val) => safePayrollNumber(val).toFixed(2);
@@ -312,7 +312,7 @@ export function buildBoletaInner({ payslip, employee, company, afpName = "", con
           <td class="c-code">${item.date ? safeDateFmt(item.date, "dd/MM/yyyy") : "—"}</td>
           <td colspan="2" class="c-lbl">${item.method || ""}</td>
           <td class="c-ing">S/ ${fmt(Math.abs(safePayrollNumber(item.amount)))}</td>
-          <td class="c-net" style="font-size:6.5pt;">${item.includes_in_payment ? "Se suma al total a entregar" : "Informativo"}</td>
+          <td class="c-net" style="font-size:6.5pt;">${disbursementEffectLabel(item)}</td>
         </tr>`).join("")}
       </tbody>
     </table>` : "";
