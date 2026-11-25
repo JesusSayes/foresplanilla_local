@@ -74,7 +74,7 @@ export default function RmvComplianceModal({ open, onClose, matches, activeRmv, 
 
     setProcessing(false);
     if (onCompleted) onCompleted();
-    if (ok > 0) toast.success(`${ok} contrato${ok !== 1 ? "s" : ""} actualizado${ok !== 1 ? "s" : ""} y renovado${ok !== 1 ? "s" : ""}`);
+    if (ok > 0) toast.success(`${ok} contrato${ok !== 1 ? "s" : ""} procesado${ok !== 1 ? "s" : ""}`);
     if (failed > 0) toast.error(`${failed} contrato${failed !== 1 ? "s" : ""} no se pudo${failed !== 1 ? "ieron" : ""} renovar`);
   };
 
@@ -116,9 +116,10 @@ export default function RmvComplianceModal({ open, onClose, matches, activeRmv, 
           ) : (
             <>
               <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-800">
-                Al aprobar, el nuevo contrato tendrá una remuneración de <strong>S/ {rmvAmount.toFixed(2)}</strong>, el
-                contrato anterior queda como <strong>Renovado</strong> y se crea el nuevo contrato vigente con esa
-                remuneración desde su fecha de inicio. Los contratos a plazo fijo se renuevan por {months} mes{months !== 1 ? "es" : ""}; los indeterminados permanecen sin fecha de término.
+                Al aprobar se crea el contrato renovado con <strong>S/ {rmvAmount.toFixed(2)}</strong> por{" "}
+                {months} mes{months !== 1 ? "es" : ""} para contratos a plazo fijo; los indeterminados conservan su duración indefinida. Si la renovación inicia hoy o antes, el contrato anterior queda
+                como <strong>Renovado</strong> y el sueldo del empleado se actualiza. Si inicia en el futuro, queda como{" "}
+                <strong>Pendiente</strong>: el contrato actual sigue vigente y el sueldo no se adelanta.
               </div>
 
               <div className="flex items-center gap-2 px-1">
@@ -196,7 +197,7 @@ export default function RmvComplianceModal({ open, onClose, matches, activeRmv, 
                           {status === "done" ? (
                             <Badge className="bg-green-100 text-green-700">
                               <CheckCircle className="w-3 h-3 mr-1" />
-                              Renovado
+                              Generado
                             </Badge>
                           ) : status === "error" ? (
                             <Badge className="bg-red-100 text-red-700">

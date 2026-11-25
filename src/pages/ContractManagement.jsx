@@ -18,6 +18,8 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 import { todayLima, parseDateLima } from "@/lib/dateUtils";
+import { resolveContractStatusForSave, dateRangesOverlap, isCancelledContractStatus } from "@/lib/contractLifecycle";
+import ContractStatusCorrectionModal from "../components/contracts/ContractStatusCorrectionModal";
 import { toast } from "sonner";
 import { generateContractPDF } from "../components/contracts/ContractTemplate";
 import SignedContractViewer from "../components/contracts/SignedContractViewer";
@@ -48,6 +50,7 @@ export default function ContractManagement() {
   const [siteFilterContracts, setSiteFilterContracts] = useState("all");
   const [staffStatusFilter, setStaffStatusFilter] = useState("Activo"); // Activo | Cesado | all
   const [viewingContract, setViewingContract] = useState(null);
+  const [showStatusReview, setShowStatusReview] = useState(false);
   const PAGE_SIZE = 50;
 
   const queryClient = useQueryClient();
@@ -229,6 +232,19 @@ export default function ContractManagement() {
     setShowForm(true);
   };
 
+  // Datos a guardar: un contrato cuyo inicio es futuro se registra como Pendiente.
+  const buildContractPayload = () => ({
+    ...formData,
+    salary: parseFloat(formData.salary) || 0,
+    activity_cost: parseFloat(formData.activity_cost) || 0,
+    food_cost: parseFloat(formData.food_cost) || 0,
+    transport_cost: parseFloat(formData.transport_cost) || 0,
+    start_date: formData.start_date || null,
+    end_date: formData.contract_type === "Indeterminado" ? null : formData.end_date || null,
+    signed_date: formData.signed_date || null,
+    status: resolveContractStatusForSave(formData.status, formData.start_date, todayLima()),
+  });
+
   const handleSubmit = () => {
     if (!formData.employee_id || !formData.contract_type || !formData.start_date || !formData.position || !formData.salary) {
       toast.error("Completa los campos obligatorios");
@@ -242,37 +258,32 @@ export default function ContractManagement() {
       toast.error("La fecha de fin es obligatoria para contratos a plazo fijo");
       return;
     }
-    const dataToSave = {
-      ...formData,
-      salary: parseFloat(formData.salary) || 0,
-      activity_cost: parseFloat(formData.activity_cost) || 0,
-      food_cost: parseFloat(formData.food_cost) || 0,
-      transport_cost: parseFloat(formData.transport_cost) || 0,
-      start_date: formData.start_date || null,
-      end_date: formData.end_date || null,
-      signed_date: formData.signed_date || null,
-    };
-    // Regla de negocio
-    if (formData.contract_type === "Indeterminado") {
-      dataToSave.end_date = null;
-    }
+    const dataToSave = buildContractPayload();
     if (editingContract) {
       updateContractMutation.mutate({ id: editingContract.id, data: dataToSave });
-    } else {
-      const existingActive = contracts.find(c => c.employee_id === formData.employee_id && c.status === "Vigente");
-      if (existingActive && formData.status === "Vigente") {
-        setConflictingContract(existingActive);
-        return;
-      }
-      createContractMutation.mutate(dataToSave);
+      return;
     }
+    // Solo es conflicto si los períodos se superponen de verdad: una renovación futura
+    // no obliga a finalizar el contrato que todavía está vigente.
+    const overlapping = contracts.find(c =>
+      c.employee_id === formData.employee_id &&
+      !isCancelledContractStatus(c.status) &&
+      (c.status === "Vigente" || c.status === "Pendiente") &&
+      dateRangesOverlap(dataToSave.start_date, dataToSave.end_date, c.start_date, c.end_date)
+    );
+    const startsLifecycle = dataToSave.status === "Vigente" || dataToSave.status === "Pendiente";
+    if (overlapping && startsLifecycle) {
+      setConflictingContract(overlapping);
+      return;
+    }
+    createContractMutation.mutate(dataToSave);
   };
 
   const handleResolveConflict = (newStatus) => {
     updateStatusMutation.mutate({ id: conflictingContract.id, status: newStatus }, {
       onSuccess: () => {
         setConflictingContract(null);
-        createContractMutation.mutate(formData);
+        createContractMutation.mutate(buildContractPayload());
       }
     });
   };
@@ -339,7 +350,9 @@ export default function ContractManagement() {
     setEmployeeSearchTerm(""); setAreaSearchTerm(""); setUnidadSearchTerm(""); setCargoSearchTerm(""); setSiteSearchTerm("");
   };
 
-  const pendingSignContracts = contracts.filter(c => !c.is_digitally_signed && c.status === "Vigente");
+  // Se puede firmar antes del inicio: firmar no activa el contrato.
+  const isSignable = (c) => !c.is_digitally_signed && (c.status === "Vigente" || c.status === "Pendiente");
+  const pendingSignContracts = contracts.filter(isSignable);
 
   // Restricción de sedes (null=todas, undefined=cargando, [...]=lista)
   const accessibleSites = loadingPerms ? undefined : getAccessibleSites();
@@ -415,6 +428,7 @@ export default function ContractManagement() {
   });
   const stats = {
     vigentes: scopedContracts.filter(c => c.status === "Vigente").length,
+    pendientes: scopedContracts.filter(c => c.status === "Pendiente").length,
     vencidos: scopedContracts.filter(c => c.status === "Vencido").length,
     porVencer30: scopedContracts.filter(c => {
       if (c.status !== "Vigente" || !c.end_date) return false;
@@ -427,6 +441,7 @@ export default function ContractManagement() {
   };
 
   const getStatusConfig = (status) => ({
+    "Pendiente": { color: "bg-amber-100 text-amber-700 border-amber-200", icon: Calendar },
     "Vigente": { color: "bg-green-100 text-green-700 border-green-200", icon: CheckCircle },
     "Vencido": { color: "bg-red-100 text-red-700 border-red-200", icon: XCircle },
     "Rescindido": { color: "bg-gray-100 text-gray-700 border-gray-200", icon: XCircle },
@@ -475,6 +490,10 @@ export default function ContractManagement() {
               activeCls: "bg-green-50 border-green-400 ring-1 ring-green-300", iconCls: "text-green-600",
               active: statusFilter === "Vigente",
               onClick: () => handleFilterChange(setStatusFilter)(statusFilter === "Vigente" ? "all" : "Vigente") },
+            { label: "Pendientes", value: stats.pendientes, icon: Calendar,
+              activeCls: "bg-amber-50 border-amber-400 ring-1 ring-amber-300", iconCls: "text-amber-600",
+              active: statusFilter === "Pendiente",
+              onClick: () => handleFilterChange(setStatusFilter)(statusFilter === "Pendiente" ? "all" : "Pendiente") },
             { label: "Vencidos", value: stats.vencidos, icon: XCircle,
               activeCls: "bg-red-50 border-red-400 ring-1 ring-red-300", iconCls: "text-red-600",
               active: statusFilter === "Vencido",
@@ -535,9 +554,16 @@ export default function ContractManagement() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <CardTitle className="text-xl font-bold">Contratos Registrados</CardTitle>
               {canManage && (
-                <Button onClick={handleCreate} className="bg-indigo-600 hover:bg-indigo-700">
-                  <Plus className="w-4 h-4 mr-2" /> Nuevo Contrato
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  {hasPermission("system.admin") && (
+                    <Button variant="outline" onClick={() => setShowStatusReview(true)}>
+                      <Shield className="w-4 h-4 mr-2" /> Revisar estados
+                    </Button>
+                  )}
+                  <Button onClick={handleCreate} className="bg-indigo-600 hover:bg-indigo-700">
+                    <Plus className="w-4 h-4 mr-2" /> Nuevo Contrato
+                  </Button>
+                </div>
               )}
             </div>
           </CardHeader>
@@ -552,6 +578,7 @@ export default function ContractManagement() {
                 <SelectTrigger className="w-36"><SelectValue placeholder="Estado" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">Todos los estados</SelectItem>
+                  <SelectItem value="Pendiente">Pendiente</SelectItem>
                   <SelectItem value="Vigente">Vigente</SelectItem>
                   <SelectItem value="Vencido">Vencido</SelectItem>
                   <SelectItem value="Rescindido">Rescindido</SelectItem>
@@ -607,7 +634,7 @@ export default function ContractManagement() {
                   variant="outline"
                   className="text-indigo-600 border-indigo-200"
                   onClick={() => {
-                    const visiblePendingIds = filteredContracts.filter(c => !c.is_digitally_signed && c.status === "Vigente").map(c => c.id);
+                    const visiblePendingIds = filteredContracts.filter(isSignable).map(c => c.id);
                     setSelectedForBulkSign(new Set(visiblePendingIds));
                   }}
                 >
@@ -640,7 +667,7 @@ export default function ContractManagement() {
                   const emp = allEmployees.find(e => e.id === contract.employee_id);
                   if (!emp) return null;
                   const StatusIcon = getStatusConfig(contract.status).icon;
-                  const isPendingSign = !contract.is_digitally_signed && contract.status === "Vigente";
+                  const isPendingSign = isSignable(contract);
                   const isSelected = selectedForBulkSign.has(contract.id);
 
                   return (
@@ -723,6 +750,7 @@ export default function ContractManagement() {
                           >
                             <SelectTrigger className="w-28 h-8 text-xs"><SelectValue /></SelectTrigger>
                             <SelectContent>
+                              <SelectItem value="Pendiente">Pendiente</SelectItem>
                               <SelectItem value="Vigente">Vigente</SelectItem>
                               <SelectItem value="Vencido">Vencido</SelectItem>
                               <SelectItem value="Rescindido">Rescindido</SelectItem>
@@ -906,9 +934,14 @@ export default function ContractManagement() {
                     <Select value={formData.status} onValueChange={(v) => setFormData({ ...formData, status: v })}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        {["Vigente","Vencido","Rescindido","Renovado"].map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                        {["Pendiente","Vigente","Vencido","Rescindido","Renovado"].map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
                       </SelectContent>
                     </Select>
+                    {formData.status === "Vigente" && formData.start_date && formData.start_date > todayLima() && (
+                      <p className="text-xs text-amber-700 mt-1">
+                        El inicio es futuro: se guardará como <strong>Pendiente</strong> y pasará a Vigente en su fecha de inicio.
+                      </p>
+                    )}
                   </div>
                 </TabsContent>
 
@@ -1058,6 +1091,13 @@ export default function ContractManagement() {
         />
       )}
 
+      {/* Corrección revisable de estados por fecha */}
+      <ContractStatusCorrectionModal
+        open={showStatusReview}
+        onClose={() => setShowStatusReview(false)}
+        onApplied={() => queryClient.invalidateQueries({ queryKey: ["contracts"] })}
+      />
+
       {/* Conflict Modal */}
       {conflictingContract && (
         <div
@@ -1072,8 +1112,8 @@ export default function ContractManagement() {
               <div className="flex items-start gap-3">
                 <div className="p-2 bg-amber-100 rounded-lg"><AlertCircle className="w-6 h-6 text-amber-600" /></div>
                 <div>
-                  <CardTitle className="text-xl font-bold">Contrato Vigente Detectado</CardTitle>
-                  <p className="text-sm text-slate-600 mt-1">Este empleado ya tiene un contrato vigente</p>
+                  <CardTitle className="text-xl font-bold">Fechas superpuestas</CardTitle>
+                  <p className="text-sm text-slate-600 mt-1">El nuevo contrato se superpone con un contrato activo del mismo trabajador</p>
                 </div>
               </div>
             </CardHeader>
@@ -1084,11 +1124,12 @@ export default function ContractManagement() {
                 <p className="text-sm text-slate-600">Inicio: {(() => { try { const dateStr = conflictingContract.start_date.split('T')[0]; const d = parseDateLima(dateStr); return isNaN(d?.getTime()) ? "Fecha inválida" : format(d, "dd/MM/yyyy"); } catch { return "Fecha inválida"; } })()}</p>
                 <p className="text-sm text-slate-600">Remuneración: S/ {Number((conflictingContract.salary || 0)).toFixed(2)}</p>
               </div>
-              <p className="text-sm text-slate-700 mb-4">Para registrar el nuevo contrato, primero cambia el estado del contrato actual:</p>
+              <p className="text-sm text-slate-700 mb-4">
+                Los períodos se superponen. Define el estado del contrato actual para continuar:
+              </p>
               <div className="space-y-3">
                 {[{ label: "Marcar como Vencido", value: "Vencido", cls: "text-red-700 border-red-200 bg-red-50 hover:bg-red-100" },
-                  { label: "Marcar como Rescindido", value: "Rescindido", cls: "text-gray-700 border-gray-200 bg-gray-50 hover:bg-gray-100" },
-                  { label: "Marcar como Renovado", value: "Renovado", cls: "text-blue-700 border-blue-200 bg-blue-50 hover:bg-blue-100" }].map(({ label, value, cls }) => (
+                  { label: "Marcar como Rescindido", value: "Rescindido", cls: "text-gray-700 border-gray-200 bg-gray-50 hover:bg-gray-100" }].map(({ label, value, cls }) => (
                   <Button key={value} className={`w-full justify-start ${cls}`} variant="outline" onClick={() => handleResolveConflict(value)}>{label}</Button>
                 ))}
               </div>

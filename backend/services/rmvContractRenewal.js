@@ -51,7 +51,7 @@ export async function renewWithRmv(client, { contractId, body, user, canAccess }
   const datesForContract = renewalDates(contract, today, months, iso(rmv.effective_date));
   const { rows: overlapping } = await client.query(
     `SELECT id FROM contract WHERE employee_id = $1 AND id <> $2
-      AND status IN ('Vigente', 'Renovado')
+      AND status IN ('Vigente', 'Pendiente', 'Renovado')
       AND (end_date IS NULL OR end_date >= $3::date)
       AND ($4::date IS NULL OR start_date <= $4::date)`,
     [employee.id, contract.id, datesForContract.start_date, datesForContract.end_date]
@@ -62,7 +62,7 @@ export async function renewWithRmv(client, { contractId, body, user, canAccess }
   Object.assign(data, {
     id: generate24HexId(), contract_number: `${contract.contract_number || employee.employee_code || 'CTR'}-REN-${today.replaceAll('-', '')}`,
     start_date: datesForContract.start_date, end_date: datesForContract.end_date,
-    salary: Number(rmv.amount), trial_period_days: 0, status: 'Vigente',
+    salary: Number(rmv.amount), trial_period_days: 0, status: datesForContract.start_date > today ? 'Pendiente' : 'Vigente',
     signed_date: null, is_digitally_signed: false,
     created_date: new Date(), updated_date: new Date(),
     created_by_id: user?.userId || user?.id, created_by: user?.email,
@@ -70,6 +70,6 @@ export async function renewWithRmv(client, { contractId, body, user, canAccess }
   });
   const fields = Object.keys(data);
   const { rows } = await client.query(`INSERT INTO contract (${fields.join(', ')}) VALUES (${fields.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING *`, Object.values(data));
-  await client.query("UPDATE contract SET status = 'Renovado', end_date = $2::date, updated_date = NOW() WHERE id = $1", [contract.id, datesForContract.previous_end_date]);
-  return { newContract: rows[0], rmvAmount: Number(rmv.amount) };
+  if (datesForContract.start_date <= today) await client.query("UPDATE contract SET status = 'Renovado', end_date = $2::date, updated_date = NOW() WHERE id = $1", [contract.id, datesForContract.previous_end_date]);
+  return { newContract: rows[0], rmvAmount: Number(rmv.amount), startsNow: datesForContract.start_date <= today };
 }
