@@ -21,3 +21,15 @@ Se restauraron sin alterar su contenido desde el commit
   `backend/routes/contractNotifications.js` y programación en `backend/server.js`.
 
 Restaurar estos archivos no ejecuta las funciones ni cambia las rutas locales.
+
+## Ciclo de vida de contratos
+
+Referencias conservadas sin cambios desde `78994d2a93603a56b09f05aafdab2b64b0e8e9d4` de `main`:
+
+- `actualizarEstadosContratos/entry.ts`
+- `../shared/contractLifecycle.ts`
+- `../workflows/Actualizar Estados de Contratos.jsonc`
+
+La ejecución local utiliza `backend/services/contractLifecycle.js`, la ruta
+`POST /api/contracts/lifecycle` y el cron de `backend/server.js`. El workflow
+histórico no se ejecuta en el servidor local.
