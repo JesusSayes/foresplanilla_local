@@ -1,0 +1,209 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import prisma from '../config/prisma.js';
+import { bulkCreate } from '../controllers/payroll/payslipController.js';
+import { create as createLoan, update as updateLoan } from '../controllers/payroll/loanController.js';
+import {
+  applyLoanDisbursements, releaseLoanDisbursements, guardDisbursementUpdate,
+  splitLoanDisbursement, validateLoanDisbursement, exposePayslipDisbursement,
+} from '../services/loanDisbursement.js';
+import { serializeLoanData } from '../utils/loanData.js';
+import {
+  buildDisbursementEntry, buildDisbursementSummary, buildDisbursementsByEmployee,
+  payslipTotalToDeliver, payslipInformativeDisbursement,
+} from '../../src/lib/loanDisbursement.js';
+
+const loan = { id: 'l1', employee_id: 'e1', status: 'Activo', amount: '1200.00',
+  total_installments: 6, monthly_amount: '200', start_date: new Date('2026-12-01'),
+  disbursement_date: '2026-11-25', disbursement_method: 'Por planilla',
+  disbursement_confirmed: false, disbursement_payslip_id: null };
+const slip = (l = loan, id = 'p1') => ({ id, employee_id: l.employee_id, month: 11, year: 2026,
+  payroll_type: 'Mensual', status: 'Calculada', net_pay: 800, total_income: 1000,
+  loan_deduction: 0, loan_disbursement: l.disbursement_method === 'Por planilla' ? Number(l.amount) : 0,
+  calculation_summary: { other: 'preserve', loan_disbursement: buildDisbursementSummary([buildDisbursementEntry(l)]) } });
+const response = () => ({ statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } });
+
+function database(initialLoans = [loan]) {
+  const state = { loans: structuredClone(initialLoans), payslips: [] }, queries = [];
+  const db = {
+    async $queryRawUnsafe(sql, ...params) {
+      queries.push({ sql, params });
+      assert.ok(sql.includes('public.loan'));
+      if (sql.includes('disbursement_payslip_id = ANY')) return structuredClone(state.loans.filter(l => params[0].includes(l.disbursement_payslip_id)));
+      return structuredClone(state.loans.filter(l => Array.isArray(params[0]) ? params[0].includes(l.id) : l.id === params[0]));
+    },
+    async $executeRawUnsafe(sql, ...params) {
+      queries.push({ sql, params });
+      if (sql.includes('UPDATE public.payslip')) {
+        Object.assign(state.payslips.find(p => p.id === params[0]), { loan_disbursement: params[1], calculation_summary: JSON.parse(params[2]) });
+      } else if (sql.includes('disbursement_payslip_id = NULL')) {
+        state.loans.filter(l => params[0].includes(l.disbursement_payslip_id)).forEach(l => { l.disbursement_payslip_id = null; });
+      } else if (sql.includes('disbursement_payslip_id = $2')) {
+        state.loans.find(l => l.id === params[0]).disbursement_payslip_id = params[1];
+      } else {
+        const l = state.loans.find(l => l.id === params[0]);
+        for (const m of sql.matchAll(/(disbursement_\w+) = \$(\d+)/g)) l[m[1]] = params[Number(m[2]) - 1];
+      }
+      return 1;
+    },
+    payslip: {
+      async createMany({ data }) {
+        data.forEach(p => { assert.equal(Object.hasOwn(p, 'loan_disbursement'), false); });
+        state.payslips.push(...structuredClone(data));
+      },
+      async findMany({ where } = {}) {
+        return structuredClone(state.payslips.filter(p => where?.id ? where.id.in.includes(p.id) : true));
+      },
+      async deleteMany({ where }) { state.payslips = state.payslips.filter(p => !where.id.in.includes(p.id)); },
+    },
+    loaninstallment: { async findMany() { return []; }, async count() { return 0; } },
+    loan: {
+      async create({ data }) {
+        assert.ok(!Object.keys(data).some(k => k.startsWith('disbursement_')));
+        state.loans.push(structuredClone(data));
+        return structuredClone(data);
+      },
+      async findUnique({ where }) { return structuredClone(state.loans.find(l => l.id === where.id)); },
+      async update({ where, data }) {
+        assert.ok(!Object.keys(data).some(k => k.startsWith('disbursement_')));
+        return Object.assign(state.loans.find(l => l.id === where.id), data);
+      },
+    },
+  };
+  const transaction = async (fn, options) => {
+    assert.equal(options.isolationLevel, 'Serializable');
+    const backup = structuredClone(state);
+    try { return await fn(db); } catch (e) { Object.assign(state, backup); throw e; }
+  };
+  return { db, state, queries, transaction };
+}
+
+test('capital del mes independiente de cuotas; solo mensual; omite históricos incompletos', () => {
+  const args = { loans: [loan], month: 11, year: 2026, payrollType: 'Mensual' };
+  assert.equal(buildDisbursementsByEmployee(args).e1[0].amount, 1200);
+  for (const change of [{ month: 12 }, { payrollType: 'Quincenal' }, { payrollType: 'Adicional' },
+    { loans: [{ ...loan, disbursement_date: null }] }, { loans: [{ ...loan, status: 'Cancelado' }] },
+    { loans: [{ ...loan, disbursement_confirmed: true }] }, { loans: [{ ...loan, is_deleted: true }] }]) {
+    assert.deepEqual(buildDisbursementsByEmployee({ ...args, ...change }), {});
+  }
+  assert.equal(payslipTotalToDeliver(slip()), 2000);
+  assert.equal(slip().total_income, 1000);
+});
+
+test('snapshot permanece al cambiar el maestro y coincide el importe expuesto', () => {
+  const p = slip();
+  assert.equal(exposePayslipDisbursement(p).loan_disbursement, 1200);
+  assert.equal(payslipTotalToDeliver({ ...p, loan_disbursement: 999 }), 2000);
+  assert.equal(exposePayslipDisbursement({ net_pay: 800 }).loan_disbursement, 0);
+  const l = { ...loan, amount: 50, status: 'Pagado' };
+  assert.equal(payslipTotalToDeliver(p), 2000);
+  assert.equal(l.amount, 50);
+});
+
+test('asociación única bloqueada; segundo intento no duplica ni altera el capital', async () => {
+  const { db, state, queries } = database();
+  const p = slip(); state.payslips.push(p);
+  await applyLoanDisbursements(db, [p]);
+  assert.equal(state.loans[0].disbursement_payslip_id, 'p1');
+  assert.equal(state.loans[0].disbursement_confirmed, false);
+  assert.ok(queries.some(q => q.sql.includes('ORDER BY id FOR UPDATE')));
+  await assert.rejects(applyLoanDisbursements(db, [slip(loan, 'p2')]), { status: 409 });
+  await applyLoanDisbursements(db, [p]);
+  assert.equal(state.payslips[0].loan_disbursement, 1200);
+});
+
+for (const patch of [{ employee_id: 'other' }, { month: 12 }, { payroll_type: 'Quincenal' }, { loan_disbursement: 10 }]) {
+  test(`rechaza boleta incompatible ${JSON.stringify(patch)}`, async () => {
+    const { db } = database();
+    await assert.rejects(applyLoanDisbursements(db, [{ ...slip(), ...patch }]), { status: 409 });
+  });
+}
+
+test('rechaza montos manipulados, ids duplicados y capital sin detalle', async () => {
+  const { db } = database();
+  for (const mutate of [p => { p.calculation_summary.loan_disbursement.items[0].amount = 20; },
+    p => { p.calculation_summary.loan_disbursement.items.push(p.calculation_summary.loan_disbursement.items[0]); },
+    p => { p.calculation_summary = {}; }]) {
+    const p = slip(); mutate(p);
+    await assert.rejects(applyLoanDisbursements(db, [p]), { status: 409 });
+  }
+});
+
+test('entrega externa confirmada solo informa y liberarla no revierte la entrega', async () => {
+  const external = { ...loan, disbursement_method: 'Entregado fuera de planilla', disbursement_confirmed: true, disbursement_confirmed_date: '2026-11-25' };
+  const { db, state } = database([external]);
+  const p = slip(external); state.payslips.push(p);
+  await applyLoanDisbursements(db, [p]);
+  assert.equal(payslipTotalToDeliver(p), 800);
+  assert.equal(payslipInformativeDisbursement(p), 1200);
+  await releaseLoanDisbursements(db, [p]);
+  assert.equal(state.loans[0].disbursement_payslip_id, null);
+  assert.equal(state.loans[0].disbursement_confirmed, true);
+});
+
+test('boleta calculada se libera para regenerar, nunca una pagada, firmada o entrega confirmada', async () => {
+  const { db, state } = database(); const p = slip(); state.payslips.push(p);
+  await applyLoanDisbursements(db, [p]);
+  for (const change of [{ status: 'Pagada' }, { status: 'Aprobada' }, { digital_signature_url: 'signed' }]) {
+    await assert.rejects(releaseLoanDisbursements(db, [{ ...p, ...change }]), { status: 409 });
+  }
+  state.loans[0].disbursement_confirmed = true;
+  await assert.rejects(releaseLoanDisbursements(db, [p]), { status: 409 });
+  state.loans[0].disbursement_confirmed = false;
+  await releaseLoanDisbursements(db, [p]);
+  const next = slip(loan, 'p2'); state.payslips.push(next);
+  await applyLoanDisbursements(db, [next]);
+  assert.equal(state.loans[0].disbursement_payslip_id, 'p2');
+});
+
+test('ediciones protegen importe, snapshot, identidad y asociaciones internas', () => {
+  const current = { ...loan, disbursement_payslip_id: 'p1' };
+  assert.throws(() => validateLoanDisbursement(current, { amount: 2000 }, {}), { status: 409 });
+  assert.throws(() => validateLoanDisbursement(current, { is_deleted: true }, {}), { status: 409 });
+  assert.throws(() => splitLoanDisbursement({ disbursement_payslip_id: '' }), { status: 409 });
+  validateLoanDisbursement(current, { notes: 'ok' }, {});
+  assert.throws(() => validateLoanDisbursement(null, {}, { disbursement_date: '2026-02-30', disbursement_method: 'Por planilla' }, true));
+  assert.throws(() => validateLoanDisbursement(loan, {}, { disbursement_confirmed: true }));
+  for (const patch of [{ employee_id: 'other' }, { loan_disbursement: 10 }, { calculation_summary: {} }]) {
+    assert.throws(() => guardDisbursementUpdate(slip(), patch), { status: 409 });
+  }
+  guardDisbursementUpdate(slip(), { status: 'Aprobada' });
+  assert.throws(() => guardDisbursementUpdate({ ...slip(), status: 'Pagada' }, { status: 'Calculada' }));
+});
+
+test('bulk local: persistencia y rollback completo ante préstamo usado por otra boleta', async t => {
+  const mem = database();
+  t.mock.method(prisma, '$transaction', mem.transaction);
+  const oldPayslip = prisma.payslip; prisma.payslip = mem.db.payslip;
+  t.after(() => { prisma.payslip = oldPayslip; });
+  const req = { accessibleEmployeeIds: ['e1'], query: {}, body: [slip()] };
+  const res = response(); await bulkCreate(req, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.data[0].loan_disbursement, 1200);
+  const previous = structuredClone(mem.state);
+  const duplicate = response(); await bulkCreate(req, duplicate);
+  assert.equal(duplicate.statusCode, 409);
+  assert.deepEqual(mem.state, previous);
+  const replaced = response(); await bulkCreate({ ...req, query: { replace: 'true' } }, replaced);
+  assert.equal(replaced.statusCode, 200);
+  assert.equal(mem.state.payslips.length, 1);
+  assert.equal(mem.state.loans[0].disbursement_payslip_id, mem.state.payslips[0].id);
+});
+
+test('crear/editar préstamo guarda campos nuevos sin enviarlos a Prisma y sin regenerar cuotas', async t => {
+  const mem = database([]);
+  t.mock.method(prisma, '$transaction', mem.transaction);
+  t.mock.method(prisma, '$queryRawUnsafe', mem.db.$queryRawUnsafe);
+  const oldLoan = prisma.loan; prisma.loan = mem.db.loan;
+  t.after(() => { prisma.loan = oldLoan; });
+  const body = { employee_id: 'e1', amount: 1200, total_installments: 6, monthly_amount: 200, start_date: '2026-12-01',
+    disbursement_date: '2026-11-25', disbursement_method: 'Por planilla', disbursement_confirmed: false, disbursement_confirmed_date: '' };
+  const res = response(); await createLoan({ body, accessibleEmployeeIds: ['e1'] }, res);
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.disbursement_date, '2026-11-25');
+  const updated = response(); await updateLoan({ params: { id: res.body.id }, body: { disbursement_date: '2026-11-26' }, accessibleEmployeeIds: ['e1'] }, updated);
+  assert.equal(updated.statusCode, 200);
+  assert.equal(updated.body.disbursement_date, '2026-11-26');
+  assert.equal(updated.body.monthly_amount, 200);
+  assert.equal(serializeLoanData({ disbursement_date: new Date('2026-11-25') }).disbursement_date, '2026-11-25');
+});

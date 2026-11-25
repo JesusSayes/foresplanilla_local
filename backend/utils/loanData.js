@@ -21,7 +21,7 @@ export function serializeLoanData(value) {
   for (const field of ['amount', 'monthly_amount']) {
     if (result[field] != null) result[field] = Number(result[field]);
   }
-  for (const field of ['start_date', 'end_date', 'approval_date']) {
+  for (const field of ['start_date', 'end_date', 'approval_date', 'disbursement_date', 'disbursement_confirmed_date']) {
     if (result[field] instanceof Date) result[field] = result[field].toISOString().slice(0, 10);
   }
   return result;

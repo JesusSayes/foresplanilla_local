@@ -1,3 +1,5 @@
+import { applyLoanDisbursements, releaseLoanDisbursements, guardDisbursementUpdate,
+  stripDisbursementAmount, exposePayslipDisbursement } from '../../services/loanDisbursement.js';
 import { validateMedicalPayroll } from '../../services/medicalPayrollValidation.js';
 import { applyLoanInstallments, revertLoanInstallments } from "../../services/loanPayroll.js";
 import prisma from "../../config/prisma.js";
@@ -43,7 +45,7 @@ export const getAll = async (req, res) => {
       orderBy: { [sortField]: desc ? 'desc' : 'asc' },
     });
 
-    res.json(payslips);
+    res.json(exposePayslipDisbursement(payslips));
 
   } catch (error) {
     console.error('Error obteniendo payslips', error);
@@ -66,7 +68,7 @@ export const getById = async (req, res) => {
       return res.status(403).json({ error: 'Acceso denegado al empleado' });
     }
 
-    res.json(payslip);
+    res.json(exposePayslipDisbursement(payslip));
 
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -82,12 +84,13 @@ export const create = async (req, res) => {
     const payslip = await prisma.$transaction(async db => {
       await validateMedicalPayroll(db, [req.body]);
       await validateOvertimePaymentPolicy(db, [req.body]);
-      const created = await db.payslip.create({ data: req.body });
+      const created = await db.payslip.create({ data: stripDisbursementAmount(req.body) });
+      await applyLoanDisbursements(db, [{ ...created, loan_disbursement: req.body.loan_disbursement }]);
       await applyLoanInstallments(db, [created]);
       return created;
     }, { isolationLevel: "Serializable" });
 
-    res.status(201).json(payslip);
+    res.status(201).json(exposePayslipDisbursement(payslip));
 
   } catch (error) {
     res.status(error.code === 'P2034' ? 409 : error.status || 500).json({ error: error.code === 'P2034' ? 'Los datos cambiaron. Actualice e intente nuevamente.' : error.message });
@@ -174,6 +177,7 @@ export const bulkCreate = async (req, res) => {
         early_departure_discount: Number(p.early_departure_discount || 0),
         absence_discount: Number(p.absence_discount || 0),
         loan_deduction: Number(p.loan_deduction || 0),
+        loan_disbursement: Number(p.loan_disbursement || 0),
         advance_deduction: Number(p.advance_deduction || 0),
         other_deductions: Number(p.other_deductions || 0),
         total_deductions: Number(p.total_deductions || 0),
@@ -225,6 +229,7 @@ export const bulkCreate = async (req, res) => {
             (['Aprobada', 'Pagada'].includes(p.status) || p.digital_signature_url))) {
           throw Object.assign(new Error('No se pueden reemplazar boletas médicas aprobadas, pagadas o firmadas'), { status: 409 });
         }
+        await releaseLoanDisbursements(db, stale);
         await revertLoanInstallments(db, stale.map(p => p.id));
         await db.payslip.deleteMany({ where: { id: { in: stale.map(p => p.id) } } });
       }
@@ -232,8 +237,9 @@ export const bulkCreate = async (req, res) => {
       for (let i = 0; i < formattedPayslips.length; i += chunkSize) {
         const chunk = formattedPayslips.slice(i, i + chunkSize);
         console.log(`insertando chunk ${i} - ${i + chunk.length}`);
-        await db.payslip.createMany({ data: chunk });
+        await db.payslip.createMany({ data: chunk.map(stripDisbursementAmount) });
       }
+      await applyLoanDisbursements(db, formattedPayslips);
       await applyLoanInstallments(db, formattedPayslips);
     };
 
@@ -249,7 +255,7 @@ export const bulkCreate = async (req, res) => {
     res.json({
       success: true,
       message: "Payslips creados correctamente",
-      data: result
+      data: exposePayslipDisbursement(result)
     });
 
   } catch (error) {
@@ -285,15 +291,16 @@ export const update = async (req, res) => {
       if (latest.calculation_summary?.medical_subsidy && Object.hasOwn(req.body, 'calculation_summary') && !req.body.calculation_summary?.medical_subsidy) {
         throw Object.assign(new Error('No se puede eliminar el detalle médico de una boleta mediante una actualización'), { status: 409 });
       }
+      guardDisbursementUpdate(latest, req.body);
       await validateMedicalPayroll(db, [{ ...latest, ...req.body }]);
       await validateOvertimePaymentPolicy(db, [{ ...latest, ...req.body }]);
       if (changesLoanSchedule(req.body)) await revertLoanInstallments(db, [latest.id]);
-      const updated = await db.payslip.update({ where: { id: req.params.id }, data: req.body });
+      const updated = await db.payslip.update({ where: { id: req.params.id }, data: stripDisbursementAmount(req.body) });
       if (changesLoanSchedule(req.body)) await applyLoanInstallments(db, [updated]);
       return updated;
     }, { isolationLevel: 'Serializable' });
 
-    res.json(payslip);
+    res.json(exposePayslipDisbursement(payslip));
 
   } catch (error) {
     res.status(error.code === 'P2034' ? 409 : error.status || 500).json({ error: error.code === 'P2034' ? 'Los datos cambiaron. Actualice e intente nuevamente.' : error.message });
@@ -374,6 +381,7 @@ export const bulkUpdate = async (req, res) => {
       }
       const byId = new Map(latest.map(p => [p.id, p]));
       for (const patch of updates) {
+        guardDisbursementUpdate(byId.get(patch.id), patch);
         if (byId.get(patch.id)?.calculation_summary?.medical_subsidy && Object.hasOwn(patch, 'calculation_summary') && !patch.calculation_summary?.medical_subsidy) {
           throw Object.assign(new Error('No se puede eliminar el detalle médico de una boleta'), { status: 409 });
         }
@@ -383,14 +391,14 @@ export const bulkUpdate = async (req, res) => {
       const result = [];
       for (const { id, ...data } of updates) {
         if (changesLoanSchedule(data)) await revertLoanInstallments(db, [id]);
-        const updated = await db.payslip.update({ where: { id }, data });
+        const updated = await db.payslip.update({ where: { id }, data: stripDisbursementAmount(data) });
         if (changesLoanSchedule(data)) await applyLoanInstallments(db, [updated]);
         result.push(updated);
       }
       return result;
     }, { isolationLevel: 'Serializable' });
 
-    res.json({ success: true, data: result });
+    res.json({ success: true, data: exposePayslipDisbursement(result) });
   } catch (error) {
     res.status(error.code === 'P2034' ? 409 : error.status || 500).json({ error: error.code === 'P2034' ? 'Los datos cambiaron. Actualice e intente nuevamente.' : error.message });
   }
@@ -408,6 +416,9 @@ export const remove = async (req, res) => {
     }
 
     await prisma.$transaction(async db => {
+      const latest = await db.payslip.findUnique({ where: { id: req.params.id } });
+      if (!latest || !canAccessEmployee(req, latest.employee_id)) throw Object.assign(new Error('Acceso denegado a la boleta'), { status: 403 });
+      await releaseLoanDisbursements(db, [latest]);
       await revertLoanInstallments(db, [req.params.id]);
       await db.payslip.delete({ where: { id: req.params.id } });
     }, { isolationLevel: "Serializable" });
@@ -415,7 +426,7 @@ export const remove = async (req, res) => {
     res.status(204).send();
 
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(error.code === 'P2034' ? 409 : error.status || 500).json({ error: error.message });
   }
 };
 
@@ -435,7 +446,7 @@ export const filter = async (req, res) => {
       orderBy: { [field]: desc ? 'desc' : 'asc' }
     });
 
-    res.json(payslips);
+    res.json(exposePayslipDisbursement(payslips));
 
   } catch (error) {
     console.error('Error filtrando payslips', error);

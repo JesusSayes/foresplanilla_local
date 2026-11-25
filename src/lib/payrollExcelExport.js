@@ -6,6 +6,7 @@ import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { toast } from "sonner";
 import { safePayrollNumber, roundMoney } from "@/lib/payrollUtils";
+import { payslipDisbursementAmount, payslipInformativeDisbursement, payslipDisbursementItems } from "@/lib/loanDisbursement";
 import {
   getCostFromSummary,
   computeDedupedTotalIncome,
@@ -32,6 +33,8 @@ export const exportPayslipsToExcel = (payslipsData, allEmployees = [], filename,
     const netoPagar = dedupedTotalIncome != null
       ? dedupedTotalIncome - safeNum(p.total_deductions)
       : safeNum(p.net_pay);
+    // Capital de préstamo desembolsado por planilla: se entrega junto con el neto.
+    const desembolsoPlanilla = roundMoney(payslipDisbursementAmount(p));
     // Desglose AFP/ONP desde el breakdown (coincide con el PDF de la boleta)
     const afp = getAfpBreakdown(p);
     // Detalle PLAME conciliable del descanso médico (misma instantánea de la boleta).
@@ -88,9 +91,13 @@ export const exportPayslipsToExcel = (payslipsData, allEmployees = [], filename,
       ),
       "Desc. Adelanto": safeNum(p.advance_deduction),
       "Desc. Préstamo": safeNum(p.loan_deduction),
+      "Desembolso Préstamo": desembolsoPlanilla,
+      "Desembolso Fuera de Planilla (Informativo)": payslipInformativeDisbursement(p),
+      "Detalle Desembolsos": payslipDisbursementItems(p).map(i => `${i.date} | ${i.method} | S/ ${safeNum(i.amount).toFixed(2)}`).join("; "),
       "Otros Descuentos": safeNum(p.other_deductions),
       "Total Descuentos": safeNum(p.total_deductions),
       "Neto a Pagar": netoPagar,
+      "Total a Entregar": roundMoney(netoPagar + desembolsoPlanilla),
       "Estado": p.status || "Calculada",
     };
   });

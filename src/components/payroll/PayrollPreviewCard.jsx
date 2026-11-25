@@ -153,6 +153,13 @@ export default function PayrollPreviewCard({
         </div>
       )}
 
+      {(payslip.loan_disbursement || 0) > 0 && (
+        <div className="mt-3 p-2 bg-blue-50 border border-blue-200 rounded text-sm text-blue-800">
+          Desembolso de préstamo por planilla: S/ {Number(payslip.loan_disbursement).toFixed(2)}
+          {" "}(se suma al importe a entregar en este período, no al neto de la remuneración)
+        </div>
+      )}
+
       {payslip.non_worked_days > 0 && (
         <div className="mt-3 p-2 bg-red-50 border border-red-200 rounded text-xs text-red-800">
           <strong>Faltas del período:</strong> {payslip.non_worked_days} día(s) no laborado(s)

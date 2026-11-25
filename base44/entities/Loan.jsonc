@@ -12,7 +12,7 @@
     },
     "amount": {
       "type": "number",
-      "description": "Monto total del pr\u00e9stamo"
+      "description": "Monto total del pr\u00e9stamo (capital desembolsado). Es el monto que se entrega al trabajador y no se repite en otro campo."
     },
     "total_installments": {
       "type": "integer",
@@ -30,7 +30,7 @@
     "start_date": {
       "type": "string",
       "format": "date",
-      "description": "Fecha de inicio del descuento"
+      "description": "Fecha de inicio del descuento de las cuotas. Es independiente de la fecha de desembolso."
     },
     "end_date": {
       "type": "string",
@@ -59,6 +59,42 @@
       "type": "string",
       "format": "date",
       "description": "Fecha de aprobaci\u00f3n"
+    },
+    "disbursement_date": {
+      "type": "string",
+      "format": "date",
+      "description": "Fecha programada del desembolso (entrega del capital). Es independiente de start_date, que indica cu\u00e1ndo comienzan los descuentos de las cuotas."
+    },
+    "disbursement_method": {
+      "type": "string",
+      "enum": [
+        "Por planilla",
+        "Entregado fuera de planilla"
+      ],
+      "enumColors": [
+        "blue",
+        "gray"
+      ],
+      "description": "Modalidad del desembolso. 'Por planilla': el capital se entrega junto con la boleta del periodo y se suma una sola vez al importe a entregar al trabajador. 'Entregado fuera de planilla': se entreg\u00f3 por otro medio; la boleta solo lo informa y no se suma al neto."
+    },
+    "disbursement_confirmed": {
+      "type": "boolean",
+      "default": false,
+      "description": "Confirmaci\u00f3n efectiva de la entrega o pago del capital. Se registra manualmente: calcular o generar una boleta no la marca."
+    },
+    "disbursement_confirmed_date": {
+      "type": "string",
+      "format": "date",
+      "description": "Fecha de la confirmaci\u00f3n efectiva de la entrega del capital."
+    },
+    "disbursement_payslip_id": {
+      "type": "string",
+      "description": "ID de la boleta que incorpor\u00f3 el desembolso. Asociaci\u00f3n persistente para controlar duplicados y dar trazabilidad; se libera solo al eliminar esa boleta calculada y nunca revierte la confirmaci\u00f3n de la entrega."
+    },
+    "disbursement_applied_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha y hora en que el desembolso qued\u00f3 asociado a una boleta."
     },
     "is_deleted": {
       "type": "boolean",
