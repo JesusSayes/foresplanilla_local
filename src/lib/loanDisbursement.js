@@ -85,24 +85,41 @@ export const payslipTotalToDeliver = (payslip) =>
 // ya emitidas conservan su snapshot, aunque después se confirme la entrega.
 export const buildDisbursementEntry = (loan) => {
   const amount = roundMoney(safePayrollNumber(loan?.amount));
+  const method = loan?.disbursement_method || "";
+  const confirmed = Boolean(loan?.disbursement_confirmed);
   return {
     loan_id: loan?.id || "",
     loan_amount: amount,
     amount,
     date: loan?.disbursement_date || "",
-    method: loan?.disbursement_method || "",
-    includes_in_payment: loan?.disbursement_method === DISBURSEMENT_METHOD_PAYROLL && !loan?.disbursement_confirmed,
-    confirmed: Boolean(loan?.disbursement_confirmed),
+    method,
+    // Solo se suma al pago cuando la entrega es por planilla y todavía no está
+    // confirmada. Una entrega ya confirmada se informa en la boleta: el capital
+    // no se vuelve a pagar, pero tampoco desaparece de la boleta del período.
+    includes_in_payment: method === DISBURSEMENT_METHOD_PAYROLL && !confirmed,
+    confirmed,
   };
+};
+
+// Etiqueta del efecto en el pago, compartida por la vista previa, la impresión,
+// el PDF y el Excel. Un préstamo confirmado conserva su modalidad original y se
+// informa como ya entregado, aunque esa modalidad sea "Por planilla".
+export const disbursementEffectLabel = (item) => {
+  if (item?.includes_in_payment) return "Se suma al total a entregar";
+  if (item?.confirmed || item?.method === DISBURSEMENT_METHOD_PAYROLL) return "Préstamo ya entregado — informativo";
+  return "Informativo: no se suma al neto";
 };
 
 // Resumen que se guarda en la boleta: préstamo, fecha, modalidad y monto.
 export const buildDisbursementSummary = (items = []) => {
   if (!Array.isArray(items) || items.length === 0) return null;
   const inPayment = items.filter(i => i.includes_in_payment);
+  // Se conserva la modalidad original registrada en el préstamo: un desembolso
+  // confirmado "Por planilla" no se reclasifica como entregado fuera de planilla.
+  const methods = [...new Set(items.map(i => i.method).filter(Boolean))];
   return {
     date: items[0].date || "",
-    method: new Set(items.map(i => i.method)).size === 1 ? items[0].method : "Mixto",
+    method: methods.length === 1 ? methods[0] : "",
     amount: sumItems(inPayment),
     informative_amount: sumItems(items.filter(i => !i.includes_in_payment)),
     includes_in_payment: inPayment.length > 0,
