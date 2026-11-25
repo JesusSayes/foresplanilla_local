@@ -658,6 +658,7 @@ model payslip {
   digital_signature_position String?
   digital_signature_date     DateTime? @db.Timestamp(6)
   early_departure_discount   Decimal?  @default(0) @db.Decimal(18, 2)
+  loan_disbursement          Decimal   @default(0) @db.Decimal(18, 2)
 }
 
 model payslip_template {
@@ -1007,27 +1008,33 @@ model uit {
 }
 
 model loan {
-  installments_paid  Int?
-  end_date           DateTime? @db.Date
-  amount             Decimal?  @db.Decimal(18, 2)
-  approved_by        String?
-  approval_date      DateTime? @db.Date
-  notes              String?
-  employee_id        String?
-  total_installments Int?
-  monthly_amount     Decimal?  @db.Decimal(18, 2)
-  loan_type_id       String?
-  start_date         DateTime? @db.Date
-  status             String?
-  id                 String    @id @db.VarChar(255)
-  created_date       DateTime? @db.Timestamp(6)
-  updated_date       DateTime? @db.Timestamp(6)
-  created_by_id      String?
-  created_by         String?
-  is_sample          Boolean?
-  is_deleted         Boolean   @default(false)
-  deleted_at         DateTime? @db.Timestamptz(3)
-  deleted_by         String?
+  installments_paid           Int?
+  end_date                    DateTime? @db.Date
+  amount                      Decimal?  @db.Decimal(18, 2)
+  approved_by                 String?
+  approval_date               DateTime? @db.Date
+  notes                       String?
+  employee_id                 String?
+  total_installments          Int?
+  monthly_amount              Decimal?  @db.Decimal(18, 2)
+  loan_type_id                String?
+  start_date                  DateTime? @db.Date
+  status                      String?
+  id                          String    @id @db.VarChar(255)
+  created_date                DateTime? @db.Timestamp(6)
+  updated_date                DateTime? @db.Timestamp(6)
+  created_by_id               String?
+  created_by                  String?
+  is_sample                   Boolean?
+  is_deleted                  Boolean   @default(false)
+  deleted_at                  DateTime? @db.Timestamptz(3)
+  deleted_by                  String?
+  disbursement_date           DateTime? @db.Date
+  disbursement_method         String?
+  disbursement_confirmed      Boolean   @default(false)
+  disbursement_confirmed_date DateTime? @db.Date
+  disbursement_payslip_id     String?   @db.VarChar(255)
+  disbursement_applied_at     DateTime? @db.Timestamptz(6)
 }
 
 model loaninstallment {
