@@ -1,3 +1,5 @@
+import { isDraftContract } from "./contractLifecycle.js";
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Selección del contrato aplicable.
 //
@@ -23,6 +25,15 @@ export const isCancelledContract = (contract) => {
 export const isApprovedContract = (contract) =>
   String(contract?.status || "").trim().toLowerCase() === "vigente";
 
+/**
+ * Contrato que terminó (con renovación iniciada o sin ella). Representa el vínculo
+ * laboral de un período ya liquidado, aunque su estado actual ya no sea "Vigente".
+ */
+export const isHistoricalContract = (contract) => {
+  const s = String(contract?.status || "").trim().toLowerCase();
+  return s === "renovado" || s === "vencido";
+};
+
 const sortByStartDesc = (contracts) =>
   [...contracts].sort((a, b) => String(startOf(b) || "1900-01-01").localeCompare(String(startOf(a) || "1900-01-01")));
 
@@ -44,7 +55,7 @@ export const contractCoversDate = (contract, dateStr) => {
  * reciente que ya empezó (criterio explícito, no arbitrario).
  */
 export const pickEffectiveContract = (contracts, dateStr) => {
-  const list = (contracts || []).filter((c) => !isCancelledContract(c));
+  const list = (contracts || []).filter((c) => !isCancelledContract(c) && !isDraftContract(c));
   const covering = sortByStartDesc(list.filter((c) => contractCoversDate(c, dateStr)));
   return { contract: covering[0] || null, overlaps: covering.slice(1), hasConflict: covering.length > 1 };
 };
@@ -57,7 +68,7 @@ export const pickEffectiveContract = (contracts, dateStr) => {
  * La falta de aprobación se informa mediante `missingApprovedContract`.
  */
 export const pickContractForPeriod = (contracts, periodStartStr, periodEndStr) => {
-  const list = (contracts || []).filter((c) => !isCancelledContract(c));
+  const list = (contracts || []).filter((c) => !isCancelledContract(c) && !isDraftContract(c));
 
   if (list.length === 0) {
     return {
@@ -88,7 +99,7 @@ export const pickContractForPeriod = (contracts, periodStartStr, periodEndStr) =
     const contract = overlapping.find(isApprovedContract) || overlapping[0];
     // Una renovación no invalida el contrato histórico que cubre este período.
     const contractApproved = isApprovedContract(contract) ||
-      String(contract?.status || "").trim().toLowerCase() === "renovado";
+      isHistoricalContract(contract);
     return {
       contract,
       overlaps: overlapping.filter(c => c !== contract),

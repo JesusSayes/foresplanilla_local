@@ -1,3 +1,5 @@
+import pool from './config/database.js';
+import { runContractLifecycle } from './services/contractLifecycle.js';
 import payrollSupplementsRoutes from './routes/payroll/supplements.js';
 import { jsonNumbers } from './utils/jsonNumbers.js';
 import { fileURLToPath } from 'url';
@@ -230,6 +232,22 @@ cron.schedule('0 * * * *', () => {
   // calcularAsistenciaDesdeLogs().catch(err => console.error('[Cron] Error en calcularAsistenciaDesdeLogs:', err.message));
 // }, { timezone: CRON_TIMEZONE });
 
+// Activar a medianoche en Lima; recuperar ejecuciones omitidas al reiniciar y
+// reintentar cada hora. Las transiciones son idempotentes y transaccionales.
+let contractLifecycleRunning = false;
+const runContractStatuses = async () => {
+  if (contractLifecycleRunning) return;
+  contractLifecycleRunning = true;
+  try {
+    await runContractLifecycle(pool);
+  } catch (error) {
+    console.error('[Cron] Error actualizando contratos:', error.message);
+  } finally {
+    contractLifecycleRunning = false;
+  }
+};
+cron.schedule('0 * * * *', runContractStatuses, { timezone: CRON_TIMEZONE });
+
 const runDailyAttendance = createDailyAttendanceJob({
   generate: generarAsistenciaDiaria,
   getDate: todayInPeru,
@@ -301,6 +319,7 @@ app.listen(PORT, () => {
   console.log('[Cron] Calcular asistencia desde logs programado cada hora en minuto 10 (10 * * * *)');
   console.log('[Cron] Generar asistencia al iniciar y 00:05; reintentar en minuto 5 hasta completar el día');
   void runDailyAttendance();
+  void runContractStatuses();
   console.log('[Cron] Sync asistencias externas programado cada hora en minuto 15 (15 * * * *)');
 });
 app.use("/uploads", (req, res, next) => {

@@ -98,13 +98,21 @@
     "status": {
       "type": "string",
       "enum": [
+        "Pendiente",
         "Vigente",
         "Vencido",
         "Rescindido",
         "Renovado"
       ],
+      "enumColors": [
+        "yellow",
+        "green",
+        "red",
+        "gray",
+        "blue"
+      ],
       "default": "Vigente",
-      "description": "Estado del contrato"
+      "description": "Estado de vigencia del contrato. Pendiente = todav\u00eda no inicia (no es borrador ni pendiente de firma); pasa a Vigente al llegar su fecha de inicio. Vigente = rige hoy. Renovado = termin\u00f3 y su renovaci\u00f3n ya comenz\u00f3. Vencido = termin\u00f3 sin renovaci\u00f3n iniciada. Rescindido = cerrado por decisi\u00f3n, no cambia por fechas."
     },
     "signed_date": {
       "type": "string",

@@ -48,7 +48,9 @@ test('renovación conserva costos, registra aprobación autenticada y no falsifi
   assert.equal(result.newContract.trial_period_days, 0);
   assert.equal(result.newContract.signed_date, null);
   assert.match(result.newContract.notes, /admin@example.test/);
-  assert.ok(db.calls.some(c => c.sql.includes("status = 'Renovado'")));
+  assert.equal(result.newContract.status, 'Pendiente');
+  assert.equal(result.startsNow, false);
+  assert.ok(!db.calls.some(c => c.sql.includes("status = 'Renovado'")));
 });
 test('regla local define meses; el cliente no puede imponer su duración', async () => {
   const db = database();
@@ -103,7 +105,8 @@ test('reglas guardan campos nuevos y JSON mediante SQL parametrizado, sin modifi
   assert.throws(() => ruleData({ renewal_months: -1 }));
   assert.throws(() => ruleData({ rule_type: 'unknown' }));
 });
-test('vista previa excluye cesados, otras modalidades y contratos sobre RMV', () => {
+test('vista previa excluye cesados, otras modalidades y contratos sobre RMV', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-10-28T12:00:00Z') });
   const args = { contracts: [contract], employees: [employee], activeRmv: rmv };
   assert.equal(findContractsBelowRmv(args).length, 1);
   assert.equal(findContractsBelowRmv({ ...args, rule: { is_active: false } }).length, 0);

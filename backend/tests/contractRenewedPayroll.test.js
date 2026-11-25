@@ -25,7 +25,6 @@ test('renovado fuera del período y estados no aprobados conservan advertencia',
   for (const contract of [
     { ...historical, end_date: '2026-08-31' },
     { ...future, status: 'Renovado' },
-    { ...historical, status: 'Vencido' },
     { ...historical, status: 'Borrador' },
     { ...historical, status: 'Anulado' },
   ]) {
@@ -40,4 +39,11 @@ test('se mantienen prioridad vigente y alertas por superposición', () => {
   assert.equal(result.hasConflict, true);
   assert.deepEqual(result.overlaps, [historical]);
   assert.equal(september([historical, { ...historical }]).hasConflict, true);
+});
+
+test('vencido del período conserva remuneración histórica; borrador automático se excluye', () => {
+  const expired = { ...historical, status: 'Vencido' };
+  assert.equal(september([expired]).contractApproved, true);
+  const draft = { ...historical, status: 'Vigente', notes: '[BORRADOR AUTOMÁTICO] Pendiente de revisión' };
+  assert.equal(september([draft]).contract, null);
 });

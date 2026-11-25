@@ -614,7 +614,8 @@ export default function ContractRenewalAutomation() {
                   />
                   <p className="text-xs text-slate-500 mt-1">
                     El contrato renovado inicia el día siguiente al vencimiento (o el día de hoy si ya venció), con el
-                    sueldo actualizado a la RMV activa. El contrato anterior queda como "Renovado".
+                    sueldo actualizado a la RMV activa. El contrato anterior queda como "Renovado" solo cuando la
+                    renovación inicia; mientras tanto sigue vigente y su sueldo no cambia.
                   </p>
                 </div>
               )}

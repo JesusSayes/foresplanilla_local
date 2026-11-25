@@ -53,8 +53,9 @@ export default function RmvCompliancePanel({ activeRmv, rule, matches, onReview 
           <>
             <p className="text-sm text-slate-700 mb-3">
               <strong>{count}</strong> contrato{count !== 1 ? "s" : ""} vigente{count !== 1 ? "s" : ""} con sueldo base
-              menor a S/ {Number(activeRmv.amount).toFixed(2)}. Al aprobarlos se actualiza el sueldo del empleado a la RMV
-              activa desde el inicio del nuevo contrato. Los contratos a plazo fijo se renuevan por {months} mes{months !== 1 ? "es" : ""}; los indeterminados conservan su duración indefinida.
+              menor a S/ {Number(activeRmv.amount).toFixed(2)}. Al aprobarlos se crea el contrato renovado con la RMV
+              activa por {months} mes{months !== 1 ? "es" : ""} para contratos a plazo fijo; los indeterminados conservan su duración indefinida. El contrato actual se mantiene vigente hasta que la
+              renovación inicie.
             </p>
             <div className="space-y-2">
               {matches.slice(0, 5).map(({ contract, employee, baseSalary }) => (

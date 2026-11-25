@@ -8,6 +8,8 @@ import {
   requireAnyPermission,
 } from '../middleware/authorization.js';
 import { renewWithRmv } from '../services/rmvContractRenewal.js';
+import { syncEmployeeCosts } from '../services/contractEmployeeCosts.js';
+import { runContractLifecycle, normalizeContractForSave } from '../services/contractLifecycle.js';
 import { generate24HexId } from '../utils/idGenerator.js';
 
 const router = express.Router();
@@ -19,32 +21,14 @@ const CREATE_PERMISSIONS = ['system.admin', 'contracts.create'];
 const UPDATE_PERMISSIONS = ['system.admin', 'contracts.edit'];
 const DELETE_PERMISSIONS = ['system.admin', 'contracts.delete'];
 
-const syncEmployeeCosts = async (client, contract) => {
-  if (!contract?.employee_id) return;
-
-  // Elegir el contrato efectivo evita que una renovación futura o un contrato
-  // histórico sobrescriban la remuneración actual del trabajador.
-  await client.query(
-    `UPDATE employee e
-        SET base_salary = COALESCE(c.salary, e.base_salary),
-            activity_cost = COALESCE(c.activity_cost, 0),
-            food_cost = COALESCE(c.food_cost, 0),
-            transport_cost = COALESCE(c.transport_cost, 0),
-            updated_date = NOW()
-       FROM (
-         SELECT salary, activity_cost, food_cost, transport_cost
-           FROM contract
-          WHERE employee_id = $1
-            AND COALESCE(lower(status), '') NOT SIMILAR TO '%(rescind|anulad|cancelad)%'
-            AND (start_date IS NULL OR start_date <= (NOW() AT TIME ZONE 'America/Lima')::date)
-            AND (end_date IS NULL OR end_date >= (NOW() AT TIME ZONE 'America/Lima')::date)
-          ORDER BY start_date DESC NULLS LAST, created_date DESC NULLS LAST, id DESC
-          LIMIT 1
-       ) c
-      WHERE e.id = $1`,
-    [contract.employee_id]
-  );
-};
+router.post('/lifecycle', requireAnyPermission('system.admin'), async (req, res) => {
+  if (!['preview', 'apply'].includes(req.body.mode)) return res.status(400).json({ error: 'Modo inválido' });
+  try {
+    res.json(await runContractLifecycle(pool, req.body));
+  } catch (error) {
+    res.status(error.status || 500).json({ error: error.message });
+  }
+});
 
 router.get('/', requireAnyPermission(...VIEW_PERMISSIONS), attachEmployeeScope(...VIEW_PERMISSIONS), async (req, res) => {
   try {
@@ -173,6 +157,7 @@ router.post('/', requireAnyPermission(...CREATE_PERMISSIONS), attachEmployeeScop
       created_date: new Date(),
       updated_date: new Date()
     };
+    await normalizeContractForSave(client, contractToInsert);
     const fields = Object.keys(contractToInsert);
     const values = Object.values(contractToInsert);
     const placeholders = fields.map((_, index) => `$${index + 1}`).join(', ');
@@ -201,7 +186,7 @@ router.put('/:id', requireAnyPermission(...UPDATE_PERMISSIONS), attachEmployeeSc
     await client.query('BEGIN');
     const { id } = req.params;
     const updates = req.body;
-    const current = await client.query('SELECT employee_id FROM contract WHERE id = $1', [id]);
+    const current = await client.query('SELECT * FROM contract WHERE id = $1 FOR UPDATE', [id]);
     if (current.rows.length === 0) {
       await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Contract not found' });
@@ -213,6 +198,12 @@ router.put('/:id', requireAnyPermission(...UPDATE_PERMISSIONS), attachEmployeeSc
     if (updates.employee_id && !canAccessEmployee(req, updates.employee_id)) {
       await client.query('ROLLBACK');
       return res.status(403).json({ error: 'Acceso denegado al empleado' });
+    }
+
+    if (updates.status !== undefined || updates.start_date !== undefined) {
+      const normalized = { ...current.rows[0], ...updates };
+      await normalizeContractForSave(client, normalized);
+      updates.status = normalized.status;
     }
 
     // evitar que el id sea actualizado
