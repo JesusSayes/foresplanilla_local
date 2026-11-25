@@ -19,7 +19,7 @@ const loan = { id: 'l1', employee_id: 'e1', status: 'Activo', amount: '1200.00',
   disbursement_confirmed: false, disbursement_payslip_id: null };
 const slip = (l = loan, id = 'p1') => ({ id, employee_id: l.employee_id, month: 11, year: 2026,
   payroll_type: 'Mensual', status: 'Calculada', net_pay: 800, total_income: 1000,
-  loan_deduction: 0, loan_disbursement: l.disbursement_method === 'Por planilla' ? Number(l.amount) : 0,
+  loan_deduction: 0, loan_disbursement: l.disbursement_method === 'Por planilla' && !l.disbursement_confirmed ? Number(l.amount) : 0,
   calculation_summary: { other: 'preserve', loan_disbursement: buildDisbursementSummary([buildDisbursementEntry(l)]) } });
 const response = () => ({ statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } });
 
@@ -83,7 +83,7 @@ test('capital del mes independiente de cuotas; solo mensual; omite históricos i
   assert.equal(buildDisbursementsByEmployee(args).e1[0].amount, 1200);
   for (const change of [{ month: 12 }, { payrollType: 'Quincenal' }, { payrollType: 'Adicional' },
     { loans: [{ ...loan, disbursement_date: null }] }, { loans: [{ ...loan, status: 'Cancelado' }] },
-    { loans: [{ ...loan, disbursement_confirmed: true }] }, { loans: [{ ...loan, is_deleted: true }] }]) {
+    { loans: [{ ...loan, is_deleted: true }] }]) {
     assert.deepEqual(buildDisbursementsByEmployee({ ...args, ...change }), {});
   }
   assert.equal(payslipTotalToDeliver(slip()), 2000);
@@ -206,4 +206,32 @@ test('crear/editar préstamo guarda campos nuevos sin enviarlos a Prisma y sin r
   assert.equal(updated.body.disbursement_date, '2026-11-26');
   assert.equal(updated.body.monthly_amount, 200);
   assert.equal(serializeLoanData({ disbursement_date: new Date('2026-11-25') }).disbursement_date, '2026-11-25');
+});
+
+
+test('capital de 3000 confirmado en octubre se informa sin pagar de nuevo ni anticipar cuotas de noviembre', async () => {
+  const confirmed = { ...loan, amount: 3000, disbursement_date: '2026-10-01',
+    start_date: '2026-11-01', disbursement_confirmed: true, disbursement_confirmed_date: '2026-10-01' };
+  const args = { loans: [confirmed], payslips: [], month: 10, year: 2026, payrollType: 'Mensual' };
+  const items = buildDisbursementsByEmployee(args).e1;
+  assert.equal(items.length, 1);
+  assert.equal(items[0].amount, 3000);
+  assert.equal(items[0].includes_in_payment, false);
+  const p = { ...slip(confirmed), month: 10, net_pay: 1024.24, calculation_summary: { loan_disbursement: buildDisbursementSummary(items) } };
+  const { db, state } = database([confirmed]); state.payslips.push(p);
+  await applyLoanDisbursements(db, [p]);
+  assert.equal(payslipInformativeDisbursement(p), 3000);
+  assert.equal(payslipTotalToDeliver(p), 1024.24);
+  assert.equal(exposePayslipDisbursement(p).loan_disbursement, 0);
+  assert.equal(p.loan_deduction, 0);
+  const forged = structuredClone(p);
+  forged.calculation_summary.loan_disbursement.items[0].includes_in_payment = true;
+  forged.loan_disbursement = 3000;
+  await assert.rejects(applyLoanDisbursements(db, [forged]), { status: 409 });
+  await releaseLoanDisbursements(db, [p]);
+  assert.equal(state.loans[0].disbursement_confirmed, true);
+  assert.equal(state.loans[0].disbursement_payslip_id, null);
+  await applyLoanDisbursements(db, [p]);
+  assert.equal(payslipTotalToDeliver(p), 1024.24);
+  assert.deepEqual(buildDisbursementsByEmployee({ ...args, month: 11 }), {});
 });

@@ -72,7 +72,7 @@ const sumItems = (items = []) =>
 export const payslipDisbursementAmount = (payslip) =>
   sumItems(payslipDisbursementItems(payslip).filter(i => i.includes_in_payment));
 
-// Capital solo informativo (entregado fuera de planilla): no se suma al neto.
+// Capital solo informativo (entrega externa o ya confirmada): no se suma al neto.
 export const payslipInformativeDisbursement = (payslip) =>
   sumItems(payslipDisbursementItems(payslip).filter(i => !i.includes_in_payment));
 
@@ -81,6 +81,8 @@ export const payslipInformativeDisbursement = (payslip) =>
 export const payslipTotalToDeliver = (payslip) =>
   roundMoney(safePayrollNumber(payslip?.net_pay) + payslipDisbursementAmount(payslip));
 
+// Una entrega confirmada se informa sin generar un segundo pago. Las boletas
+// ya emitidas conservan su snapshot, aunque después se confirme la entrega.
 export const buildDisbursementEntry = (loan) => {
   const amount = roundMoney(safePayrollNumber(loan?.amount));
   return {
@@ -89,7 +91,7 @@ export const buildDisbursementEntry = (loan) => {
     amount,
     date: loan?.disbursement_date || "",
     method: loan?.disbursement_method || "",
-    includes_in_payment: loan?.disbursement_method === DISBURSEMENT_METHOD_PAYROLL,
+    includes_in_payment: loan?.disbursement_method === DISBURSEMENT_METHOD_PAYROLL && !loan?.disbursement_confirmed,
     confirmed: Boolean(loan?.disbursement_confirmed),
   };
 };
@@ -100,7 +102,7 @@ export const buildDisbursementSummary = (items = []) => {
   const inPayment = items.filter(i => i.includes_in_payment);
   return {
     date: items[0].date || "",
-    method: inPayment.length > 0 ? DISBURSEMENT_METHOD_PAYROLL : DISBURSEMENT_METHOD_OUTSIDE,
+    method: new Set(items.map(i => i.method)).size === 1 ? items[0].method : "Mixto",
     amount: sumItems(inPayment),
     informative_amount: sumItems(items.filter(i => !i.includes_in_payment)),
     includes_in_payment: inPayment.length > 0,
@@ -116,7 +118,6 @@ export const buildDisbursementsByEmployee = ({ loans = [], payslips = [], month,
   (loans || []).forEach(loan => {
     if (!loan || loan.is_deleted || loan.status === "Cancelado" || !hasDisbursementData(loan)) return;
     if (loan.disbursement_method === DISBURSEMENT_METHOD_OUTSIDE && !loan.disbursement_confirmed) return;
-    if (loan.disbursement_method === DISBURSEMENT_METHOD_PAYROLL && loan.disbursement_confirmed) return;
     const period = disbursementPeriod(loan.disbursement_date);
     if (!period || period.month !== month || period.year !== year) return;
 

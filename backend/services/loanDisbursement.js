@@ -101,7 +101,6 @@ export async function applyLoanDisbursements(db, payslips) {
         throw fail('El préstamo o el período del desembolso cambió. Recalcule la planilla.');
       }
       if (loan.disbursement_payslip_id && loan.disbursement_payslip_id !== p.id) throw fail('Otra boleta ya incorporó el desembolso. Recalcule la planilla.');
-      if (loan.disbursement_method === DISBURSEMENT_METHOD_PAYROLL && loan.disbursement_confirmed && loan.disbursement_payslip_id !== p.id) throw fail('El capital ya fue entregado; no se puede volver a pagar.');
       if (loan.disbursement_method === DISBURSEMENT_METHOD_OUTSIDE && !loan.disbursement_confirmed) throw fail('Confirme la entrega fuera de planilla antes de incorporarla.');
       const entry = buildDisbursementEntry({ ...loan, disbursement_date: date });
       if (money(item.amount) !== money(entry.amount) || item.method !== entry.method || item.date !== date || item.includes_in_payment !== entry.includes_in_payment) {
@@ -128,7 +127,11 @@ export async function releaseLoanDisbursements(db, payslips) {
   const loans = await db.$queryRawUnsafe('SELECT * FROM public.loan WHERE disbursement_payslip_id = ANY($1::text[]) ORDER BY id FOR UPDATE', ids);
   if (payslips.some(p => (disbursementItems(p).length || Number(p.loan_disbursement) > 0 || loans.some(l => l.disbursement_payslip_id === p.id)) &&
       (p.status !== 'Calculada' || p.digital_signature_url))) throw fail('No se puede eliminar ni reemplazar una boleta de desembolso aprobada, pagada o firmada.');
-  if (loans.some(l => l.disbursement_method === DISBURSEMENT_METHOD_PAYROLL && l.disbursement_confirmed)) throw fail('El desembolso por planilla ya fue entregado. No puede liberarse para otro pago.');
+  if (loans.some(l => l.disbursement_method === DISBURSEMENT_METHOD_PAYROLL && l.disbursement_confirmed &&
+      !disbursementItems(payslips.find(p => p.id === l.disbursement_payslip_id))
+        .some(item => item.loan_id === l.id && item.includes_in_payment === false))) {
+    throw fail('El desembolso por planilla ya fue entregado. No puede liberarse para otro pago.');
+  }
   await db.$executeRawUnsafe(`UPDATE public.loan SET disbursement_payslip_id = NULL,
     disbursement_applied_at = NULL, updated_date = NOW() WHERE disbursement_payslip_id = ANY($1::text[])`, ids);
 }
