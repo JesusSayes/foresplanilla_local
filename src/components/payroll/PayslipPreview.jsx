@@ -6,6 +6,8 @@ import { es } from "date-fns/locale";
 import { Printer, Copy, AlertTriangle, ExternalLink } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { Link } from "react-router-dom";
+import { payslipDisbursementItems, payslipDisbursementAmount } from "@/lib/loanDisbursement";
+import PayslipDisbursementBlock from "@/components/payroll/PayslipDisbursementBlock";
 
 const fmt = (val) => safePayrollNumber(val).toFixed(2);
 
@@ -297,6 +299,24 @@ export function buildBoletaInner({ payslip, employee, company, afpName = "", con
   const totalAportEmpl = aportEmpl.reduce((s, r) => s + Math.abs(r.amount), 0);
   const netoPay = totalIngresos - totalDescuentos;
 
+  // Desembolso de préstamo (capital): se muestra aparte de la remuneración y de la
+  // cuota descontada. Solo suma al importe a entregar cuando es "Por planilla".
+  const disbursementItems = payslipDisbursementItems(payslip);
+  const disbursementInPayment = payslipDisbursementAmount(payslip);
+  const disbursementHTML = disbursementItems.length > 0 ? `
+    <table class="tbl">
+      <thead><tr><td colspan="5" style="padding:1px 0 3px; font-weight:700; font-size:7.5pt;">Desembolso de Préstamo</td></tr></thead>
+      <thead><tr><th class="c-code">Fecha</th><th class="c-lbl" colspan="2">Modalidad</th><th class="c-ing">Capital S/.</th><th class="c-net">Efecto</th></tr></thead>
+      <tbody>
+        ${disbursementItems.map(item => `<tr>
+          <td class="c-code">${item.date ? safeDateFmt(item.date, "dd/MM/yyyy") : "—"}</td>
+          <td colspan="2" class="c-lbl">${item.method || ""}</td>
+          <td class="c-ing">S/ ${fmt(Math.abs(safePayrollNumber(item.amount)))}</td>
+          <td class="c-net" style="font-size:6.5pt;">${item.includes_in_payment ? "Se suma al total a entregar" : "Informativo"}</td>
+        </tr>`).join("")}
+      </tbody>
+    </table>` : "";
+
   const conceptRowsHTML = [
     ingresos.length  > 0 ? `<tr class="g-row"><td colspan="5">Ingresos</td></tr>` : "",
     ...ingresos.map(r => conceptRow(r.code, r.label, fmt(r.amount), "")),
@@ -307,6 +327,8 @@ export function buildBoletaInner({ payslip, employee, company, afpName = "", con
     ...aportTrab.map(r => conceptRow(r.code, r.label, "", fmt(Math.abs(r.amount)))),
     (descuentos.length > 0 || aportTrab.length > 0) ? `<tr class="subtotal-row"><td colspan="2" style="text-align:right;font-weight:700;color:#991b1b;">Total Descuentos</td><td></td><td class="c-des" style="color:#991b1b;">S/ ${fmt(totalDescuentos)}</td><td></td></tr>` : "",
     `<tr class="neto-row"><td></td><td><b>Neto a Pagar</b></td><td></td><td></td><td class="c-net"><b>S/ ${fmt(netoPay)}</b></td></tr>`,
+    disbursementInPayment > 0 ? `<tr class="subtotal-row"><td colspan="2" style="text-align:right;font-weight:700;">Desembolso de préstamo (por planilla)</td><td></td><td></td><td class="c-net">S/ ${fmt(disbursementInPayment)}</td></tr>` : "",
+    disbursementInPayment > 0 ? `<tr class="neto-row"><td></td><td><b>Total a Entregar</b></td><td></td><td></td><td class="c-net"><b>S/ ${fmt(netoPay + disbursementInPayment)}</b></td></tr>` : "",
   ].join("");
 
   const aportEmplHTML = aportEmpl.length > 0
@@ -403,6 +425,9 @@ export function buildBoletaInner({ payslip, employee, company, afpName = "", con
       </thead>
       <tbody>${conceptRowsHTML}</tbody>
     </table>
+
+    <!-- Sección 2b: Desembolso de préstamo (capital entregado) -->
+    ${disbursementHTML}
 
     <!-- Sección 3: Aportes empleador (cuadro amarillo) -->
     ${aportEmplHTML}

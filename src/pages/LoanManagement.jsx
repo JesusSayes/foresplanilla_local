@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { 
@@ -22,6 +23,7 @@ import { es } from "date-fns/locale";
 import PermissionGuard from "../components/PermissionGuard";
 import LoanInstallmentsEditor from "@/components/loans/LoanInstallmentsEditor";
 import { MAX_LOAN_INSTALLMENTS } from "@/lib/loanPayroll";
+import { DISBURSEMENT_METHODS, hasDisbursementData } from "@/lib/loanDisbursement";
 
 // Genera cuotas iguales a partir del monto total y el número de cuotas.
 // Distribuye el residuo de centavos para que la suma coincida exactamente con el total.
@@ -37,6 +39,28 @@ const buildEvenInstallments = (amount, count) => {
   );
 };
 
+// Datos del formulario. El desembolso (fecha y modalidad) es independiente del
+// inicio de descuentos y no se deduce de la aprobación ni de la creación.
+const emptyLoanForm = () => ({
+  employee_id: "",
+  loan_type_id: "",
+  amount: "",
+  total_installments: "",
+  start_date: format(new Date(), "yyyy-MM-dd"),
+  disbursement_date: "",
+  disbursement_method: "",
+  disbursement_confirmed: false,
+  disbursement_confirmed_date: "",
+  notes: "",
+});
+
+// Fecha de calendario estricta (YYYY-MM-DD) sin conversiones de zona horaria.
+const fmtDate = (value) => {
+  if (!value) return "—";
+  const [y, m, d] = String(value).slice(0, 10).split("-");
+  return d && m && y ? `${d}/${m}/${y}` : "—";
+};
+
 export default function LoanManagement() {
   const [currentUser, setCurrentUser] = useState(null);
   const [employee, setEmployee] = useState(null);
@@ -47,14 +71,8 @@ export default function LoanManagement() {
   const [openEmployeeCombobox, setOpenEmployeeCombobox] = useState(false);
   const [installmentAmounts, setInstallmentAmounts] = useState([]);
   const [formError, setFormError] = useState("");
-  const [loanFormData, setLoanFormData] = useState({
-    employee_id: "",
-    loan_type_id: "",
-    amount: "",
-    total_installments: "",
-    start_date: format(new Date(), "yyyy-MM-dd"),
-    notes: "",
-  });
+  const [loanFormData, setLoanFormData] = useState(emptyLoanForm());
+  const [initialInstallmentAmounts, setInitialInstallmentAmounts] = useState([]);
 
   const queryClient = useQueryClient();
 
@@ -117,14 +135,33 @@ export default function LoanManagement() {
     },
   });
 
+  // Boletas que incorporaron el desembolso de cada préstamo: dan trazabilidad y
+  // permiten proteger los datos que alterarían un importe histórico.
+  const linkedPayslipIds = loans.map(l => l.disbursement_payslip_id).filter(Boolean).sort();
+  const { data: linkedPayslips = [] } = useQuery({
+    queryKey: ["loanDisbursementPayslips", linkedPayslipIds.join(",")],
+    queryFn: async () => {
+      const found = await Promise.all(linkedPayslipIds.map(id => base44.entities.Payslip.get(id)));
+      return found.filter(Boolean);
+    },
+    enabled: linkedPayslipIds.length > 0,
+  });
+
+  const linkedPayslipOf = (loan) =>
+    loan?.disbursement_payslip_id
+      ? linkedPayslips.find(p => p.id === loan.disbursement_payslip_id) || null
+      : null;
+
   const createLoanMutation = useMutation({
     mutationFn: async (data) => {
+      // installment_amounts solo sirve para crear las cuotas, no se guarda en el préstamo.
+      const { installment_amounts, ...loanFields } = data;
       const monthlyAmount = parseFloat(data.amount) / parseInt(data.total_installments);
       const startDate = new Date(data.start_date);
       const endDate = addMonths(startDate, parseInt(data.total_installments) - 1);
 
       const loanData = {
-        ...data,
+        ...loanFields,
         amount: parseFloat(data.amount),
         total_installments: parseInt(data.total_installments),
         monthly_amount: monthlyAmount,
@@ -162,14 +199,8 @@ export default function LoanManagement() {
       setEditingLoan(null);
       setInstallmentAmounts([]);
       setFormError("");
-      setLoanFormData({
-        employee_id: "",
-        loan_type_id: "",
-        amount: "",
-        total_installments: "",
-        start_date: format(new Date(), "yyyy-MM-dd"),
-        notes: "",
-      });
+      setLoanFormData(emptyLoanForm());
+      setInitialInstallmentAmounts([]);
     },
     onError: (error) => {
       console.error("Error al registrar préstamo:", error);
@@ -178,13 +209,14 @@ export default function LoanManagement() {
   });
 
   const updateLoanMutation = useMutation({
-    mutationFn: async ({ id, data }) => {
+    mutationFn: async ({ id, data, regenerateInstallments = true }) => {
+      const { installment_amounts, ...loanFields } = data;
       const monthlyAmount = parseFloat(data.amount) / parseInt(data.total_installments);
       const startDate = new Date(data.start_date);
       const endDate = addMonths(startDate, parseInt(data.total_installments) - 1);
 
       const loanData = {
-        ...data,
+        ...loanFields,
         amount: parseFloat(data.amount),
         total_installments: parseInt(data.total_installments),
         monthly_amount: monthlyAmount,
@@ -193,6 +225,10 @@ export default function LoanManagement() {
 
       // Actualizar préstamo
       const loan = await base44.entities.Loan.update(id, loanData);
+
+      // La edición de datos del desembolso (o de notas) no regenera cuotas: solo se
+      // rehacen las pendientes cuando cambió el cronograma o sus montos.
+      if (!regenerateInstallments) return loan;
 
       // Eliminar cuotas pendientes antiguas
       const existingInstallments = installments.filter(i => i.loan_id === id && i.status === "Pendiente");
@@ -224,14 +260,8 @@ export default function LoanManagement() {
       setEditingLoan(null);
       setInstallmentAmounts([]);
       setFormError("");
-      setLoanFormData({
-        employee_id: "",
-        loan_type_id: "",
-        amount: "",
-        total_installments: "",
-        start_date: format(new Date(), "yyyy-MM-dd"),
-        notes: "",
-      });
+      setLoanFormData(emptyLoanForm());
+      setInitialInstallmentAmounts([]);
     },
     onError: (error) => {
       console.error("Error al actualizar préstamo:", error);
@@ -293,6 +323,11 @@ export default function LoanManagement() {
   const totalLoanAmount = parseFloat(loanFormData.amount) || 0;
   const installmentsSum = installmentAmounts.reduce((s, v) => s + (parseFloat(v) || 0), 0);
   const installmentsMatchTotal = Math.abs(installmentsSum - totalLoanAmount) < 0.005;
+
+  // Boleta que ya incorporó el desembolso del préstamo en edición. Si está aprobada
+  // o pagada, sus datos quedan protegidos para no alterar un importe histórico.
+  const editingLinkedPayslip = editingLoan ? linkedPayslipOf(editingLoan) : null;
+  const disbursementLocked = Boolean(editingLinkedPayslip && editingLinkedPayslip.status !== "Calculada");
 
   const handleSubmit = () => {
     setFormError("");
@@ -359,13 +394,40 @@ export default function LoanManagement() {
       }
     }
 
+    // El desembolso no se deduce de la aprobación, de la creación ni del inicio de
+    // descuentos: en un préstamo nuevo se solicita explícitamente.
+    if (!editingLoan && !loanFormData.disbursement_date) {
+      return setFormError("Debes ingresar la fecha de desembolso (entrega del capital).");
+    }
+
+    if (!editingLoan && !loanFormData.disbursement_method) {
+      return setFormError("Debes seleccionar la modalidad del desembolso (Por planilla o Entregado fuera de planilla).");
+    }
+
+    // Si el desembolso ya está en una boleta aprobada o pagada, se protege lo que
+    // alteraría su importe histórico.
+    if (editingLoan && disbursementLocked && (
+      parseFloat(loanFormData.amount) !== Number(editingLoan.amount) ||
+      loanFormData.disbursement_date !== (editingLoan.disbursement_date || "") ||
+      loanFormData.disbursement_method !== (editingLoan.disbursement_method || "")
+    )) {
+      return setFormError("El desembolso ya figura en una boleta aprobada o pagada: no se puede modificar el monto, la fecha ni la modalidad.");
+    }
+
     const payload = {
       ...loanFormData,
+      disbursement_confirmed_date: loanFormData.disbursement_confirmed ? loanFormData.disbursement_confirmed_date : "",
       installment_amounts: installmentAmounts.map(v => parseFloat(v)),
     };
 
     if (editingLoan) {
-      updateLoanMutation.mutate({ id: editingLoan.id, data: payload });
+      // Cambiar solo los datos del desembolso no regenera cuotas ni altera las aplicadas.
+      const scheduleChanged =
+        parseFloat(loanFormData.amount) !== Number(editingLoan.amount) ||
+        parseInt(loanFormData.total_installments) !== Number(editingLoan.total_installments) ||
+        loanFormData.start_date !== editingLoan.start_date ||
+        installmentAmounts.join("|") !== initialInstallmentAmounts.join("|");
+      updateLoanMutation.mutate({ id: editingLoan.id, data: payload, regenerateInstallments: scheduleChanged });
     } else {
       createLoanMutation.mutate(payload);
     }
@@ -379,6 +441,10 @@ export default function LoanManagement() {
       amount: loan.amount.toString(),
       total_installments: loan.total_installments.toString(),
       start_date: loan.start_date,
+      disbursement_date: loan.disbursement_date || "",
+      disbursement_method: loan.disbursement_method || "",
+      disbursement_confirmed: Boolean(loan.disbursement_confirmed),
+      disbursement_confirmed_date: loan.disbursement_confirmed_date || "",
       notes: loan.notes || "",
     });
     // Precargar las cuotas existentes (pendientes) del préstamo; si no coinciden
@@ -386,11 +452,11 @@ export default function LoanManagement() {
     const pendingInstallments = installments
       .filter(i => i.loan_id === loan.id && i.status === "Pendiente")
       .sort((a, b) => (a.year - b.year) || (a.month - b.month));
-    setInstallmentAmounts(
-      pendingInstallments.length === parseInt(loan.total_installments)
-        ? pendingInstallments.map(i => (i.amount ?? 0).toFixed(2))
-        : buildEvenInstallments(loan.amount, loan.total_installments)
-    );
+    const amounts = pendingInstallments.length === parseInt(loan.total_installments)
+      ? pendingInstallments.map(i => (i.amount ?? 0).toFixed(2))
+      : buildEvenInstallments(loan.amount, loan.total_installments);
+    setInstallmentAmounts(amounts);
+    setInitialInstallmentAmounts(amounts);
     setFormError("");
     setShowLoanForm(true);
   };
@@ -408,15 +474,9 @@ export default function LoanManagement() {
   };
 
   const resetForm = () => {
-    setLoanFormData({
-      employee_id: "",
-      loan_type_id: "",
-      amount: "",
-      total_installments: "",
-      start_date: format(new Date(), "yyyy-MM-dd"),
-      notes: "",
-    });
+    setLoanFormData(emptyLoanForm());
     setInstallmentAmounts([]);
+    setInitialInstallmentAmounts([]);
     setFormError("");
     setEditingLoan(null);
     setShowLoanForm(false);
@@ -438,6 +498,10 @@ export default function LoanManagement() {
 
   // Eliminación lógica: los préstamos eliminados no se muestran ni cuentan.
   const visibleLoans = loans.filter(loan => !loan.is_deleted);
+
+  // Préstamos sin datos de desembolso (históricos): se ofrecen para completarlos
+  // explícitamente. No se completan solos ni se agrega capital por suposición.
+  const loansMissingDisbursement = visibleLoans.filter(loan => !hasDisbursementData(loan));
 
   const filteredLoans = visibleLoans.filter(loan => {
     const emp = allEmployees.find(e => e.id === loan.employee_id);
@@ -501,6 +565,39 @@ export default function LoanManagement() {
               </div>
             </div>
           </div>
+
+          {/* Revisión de préstamos sin datos de desembolso */}
+          {loansMissingDisbursement.length > 0 && (
+            <Card className="mb-6 border-amber-200 bg-amber-50/60 shadow-sm">
+              <CardContent className="p-5">
+                <div className="flex items-start gap-3">
+                  <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="flex-1">
+                    <p className="font-semibold text-amber-900">
+                      {loansMissingDisbursement.length} préstamo(s) sin datos de desembolso
+                    </p>
+                    <p className="text-sm text-amber-800 mt-1">
+                      Sus cuotas se siguen descontando normalmente y no se agrega capital al neto.
+                      Completa la fecha y la modalidad para que el desembolso se refleje en la boleta.
+                    </p>
+                    <div className="mt-3 space-y-2">
+                      {loansMissingDisbursement.map(loan => (
+                        <div key={loan.id} className="flex items-center justify-between gap-3 bg-white border border-amber-200 rounded-lg px-3 py-2">
+                          <div className="text-sm text-slate-700">
+                            <span className="font-semibold">{getEmployeeName(loan.employee_id)}</span>
+                            <span className="text-slate-500"> · S/ {loan.amount.toFixed(2)} · inicio de descuentos {fmtDate(loan.start_date)}</span>
+                          </div>
+                          <Button size="sm" variant="outline" onClick={() => handleEdit(loan)}>
+                            Completar datos
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          )}
 
           <Card className="border-0 shadow-lg mb-6">
             <CardHeader className="border-b bg-slate-50/50">
@@ -575,7 +672,7 @@ export default function LoanManagement() {
                             </div>
                             <div className="grid grid-cols-4 gap-4 text-sm">
                               <div>
-                                <p className="text-slate-600">Monto Total</p>
+                                <p className="text-slate-600">Capital Prestado</p>
                                 <p className="font-semibold text-slate-900">S/ {loan.amount.toFixed(2)}</p>
                               </div>
                               <div>
@@ -587,10 +684,8 @@ export default function LoanManagement() {
                                 <p className="font-semibold text-slate-900">{paidInstallments} / {loan.total_installments}</p>
                               </div>
                               <div>
-                                <p className="text-slate-600">Fecha Inicio</p>
-                                <p className="font-semibold text-slate-900">
-                                  {format(new Date(loan.start_date), "dd MMM yyyy", { locale: es })}
-                                </p>
+                                <p className="text-slate-600">Inicio descuentos</p>
+                                <p className="font-semibold text-slate-900">{fmtDate(loan.start_date)}</p>
                               </div>
                             </div>
                           </div>
@@ -628,6 +723,27 @@ export default function LoanManagement() {
                               style={{ width: `${progress}%` }}
                             />
                           </div>
+                        </div>
+
+                        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                          <Badge variant="outline" className="bg-white">
+                            Desembolso: {hasDisbursementData(loan) ? fmtDate(loan.disbursement_date) : "sin registrar"}
+                          </Badge>
+                          {loan.disbursement_method && (
+                            <Badge variant="outline" className="bg-white">{loan.disbursement_method}</Badge>
+                          )}
+                          {hasDisbursementData(loan) && (loan.disbursement_confirmed ? (
+                            <Badge className="bg-emerald-100 text-emerald-700">
+                              Entrega confirmada{loan.disbursement_confirmed_date ? ` · ${fmtDate(loan.disbursement_confirmed_date)}` : ""}
+                            </Badge>
+                          ) : (
+                            <Badge className="bg-amber-100 text-amber-700">Entrega por confirmar</Badge>
+                          ))}
+                          {linkedPayslipOf(loan) && (
+                            <Badge className="bg-blue-100 text-blue-700">
+                              En boleta {linkedPayslipOf(loan).period || `${linkedPayslipOf(loan).month}/${linkedPayslipOf(loan).year}`} · {linkedPayslipOf(loan).status}
+                            </Badge>
+                          )}
                         </div>
 
                         {paidInstallments > 0 && (
@@ -760,13 +876,14 @@ export default function LoanManagement() {
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <label className="block text-sm font-semibold text-slate-900 mb-2">
-                        Monto Total *
+                        Capital del Préstamo *
                       </label>
                       <Input
                         type="number"
                         step="0.01"
                         placeholder="0.00"
                         value={loanFormData.amount}
+                        disabled={disbursementLocked}
                         onChange={(e) => handleAmountChange(e.target.value)}
                       />
                     </div>
@@ -796,13 +913,94 @@ export default function LoanManagement() {
 
                   <div>
                     <label className="block text-sm font-semibold text-slate-900 mb-2">
-                      Fecha de Inicio del Descuento *
+                      Inicio de Descuentos *
                     </label>
                     <Input
                       type="date"
                       value={loanFormData.start_date}
                       onChange={(e) => { setFormError(""); setLoanFormData({ ...loanFormData, start_date: e.target.value }); }}
                     />
+                    <p className="text-xs text-slate-500 mt-1">
+                      Cuándo empiezan a descontarse las cuotas. Es independiente de la fecha de desembolso.
+                    </p>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-4 space-y-4">
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">Desembolso del préstamo</p>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Entrega del capital. No se deduce de la aprobación, de la creación ni del inicio de descuentos.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-sm font-semibold text-slate-900 mb-2">
+                          Fecha de desembolso {!editingLoan && "*"}
+                        </label>
+                        <Input
+                          type="date"
+                          value={loanFormData.disbursement_date}
+                          disabled={disbursementLocked}
+                          onChange={(e) => { setFormError(""); setLoanFormData({ ...loanFormData, disbursement_date: e.target.value }); }}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-sm font-semibold text-slate-900 mb-2">
+                          Modalidad {!editingLoan && "*"}
+                        </label>
+                        <Select
+                          value={loanFormData.disbursement_method}
+                          disabled={disbursementLocked}
+                          onValueChange={(value) => { setFormError(""); setLoanFormData({ ...loanFormData, disbursement_method: value }); }}
+                        >
+                          <SelectTrigger><SelectValue placeholder="Seleccionar modalidad" /></SelectTrigger>
+                          <SelectContent>
+                            {DISBURSEMENT_METHODS.map(method => (
+                              <SelectItem key={method} value={method}>{method}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <label className="flex items-center gap-2 text-sm text-slate-700">
+                        <Checkbox
+                          checked={loanFormData.disbursement_confirmed}
+                          onCheckedChange={(checked) => setLoanFormData({
+                            ...loanFormData,
+                            disbursement_confirmed: Boolean(checked),
+                            disbursement_confirmed_date: checked
+                              ? (loanFormData.disbursement_confirmed_date || format(new Date(), "yyyy-MM-dd"))
+                              : "",
+                          })}
+                        />
+                        Entrega confirmada al trabajador
+                      </label>
+                      {loanFormData.disbursement_confirmed && (
+                        <Input
+                          type="date"
+                          className="w-44"
+                          value={loanFormData.disbursement_confirmed_date}
+                          onChange={(e) => setLoanFormData({ ...loanFormData, disbursement_confirmed_date: e.target.value })}
+                        />
+                      )}
+                    </div>
+                    {loanFormData.disbursement_method === "Por planilla" && (
+                      <p className="text-xs text-slate-600">
+                        El capital se sumará una sola vez al importe a entregar en la boleta del período de la fecha de desembolso.
+                      </p>
+                    )}
+                    {loanFormData.disbursement_method === "Entregado fuera de planilla" && (
+                      <p className="text-xs text-slate-600">
+                        La boleta mostrará el desembolso como información y no lo sumará al neto a pagar.
+                      </p>
+                    )}
+                    {disbursementLocked && (
+                      <p className="text-xs text-amber-700 flex items-start gap-1.5">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        El desembolso ya está incluido en una boleta {editingLinkedPayslip?.status?.toLowerCase()}: el monto, la fecha y la modalidad no se pueden modificar.
+                      </p>
+                    )}
                   </div>
 
                   <div>

@@ -81,67 +81,20 @@ import {
   revertLoanInstallments,
 } from "@/lib/loanPayroll";
 import {
+  buildDisbursementsByEmployee,
+  buildDisbursementSummary,
+  settleLoanDisbursements,
+  releaseLoanDisbursements,
+} from "@/lib/loanDisbursement";
+import {
   generatePayrollSummaryPDF,
   generatePayslipPDF,
   generateMassivePayslipsPDF,
 } from "@/lib/payrollPdfExport";
 import { exportPayslipsToExcel } from "@/lib/payrollExcelExport";
+import { withRetry, mapWithConcurrency } from "@/lib/apiRateLimit";
 
-// Rate limiter global + retry con backoff exponencial para errores de rate-limit
-// Garantiza un gap mínimo entre TODAS las llamadas API y reintenta en caso de 429
-let _lastApiAt = 0;
-const MIN_API_GAP = 400; // ms entre llamadas — máx ~2.5 req/seg
-
-const withRetry = async (fn, retries = 5) => {
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    // Throttle global: esperar el gap mínimo desde la última llamada API
-    const wait = MIN_API_GAP - (Date.now() - _lastApiAt);
-    if (wait > 0) await new Promise(r => setTimeout(r, wait));
-    _lastApiAt = Date.now();
-
-    try {
-      return await fn();
-    } catch (err) {
-      // Detección robusta de rate-limit en múltiples formatos de error
-      const msg = String(err?.message || err?.response?.data?.message || err?.response?.data?.detail || err || "").toLowerCase();
-      const status = err?.response?.status || err?.status || err?.statusCode || err?.code;
-      const isRateLimit = msg.includes("rate limit") || msg.includes("429")
-        || msg.includes("too many") || msg.includes("throttl") || status === 429 || status === "429";
-      if (!isRateLimit || attempt === retries) throw err;
-      // Backoff exponencial: 1s, 2s, 4s, 8s, 16s
-      await new Promise(r => setTimeout(r, 1000 * Math.pow(2, attempt)));
-    }
-  }
-};
-
-// Procesa un array con concurrencia limitada para evitar rate-limit de la API
-const mapWithConcurrency = async (items, mapper, concurrency = 1) => {
-  const results = new Array(items.length);
-  let index = 0;
-  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (index < items.length) {
-      const i = index++;
-      results[i] = await mapper(items[i], i);
-    }
-  });
-  await Promise.all(workers);
-  return results;
-};
-
-// Semáforo global para limitar llamadas API concurrentes (usado dentro de Promise.all)
-const createLimiter = (maxConcurrent = 1) => {
-  let active = 0;
-  const queue = [];
-  const drain = () => { while (active < maxConcurrent && queue.length) { active++; queue.shift()(); } };
-  return (fn) => new Promise((resolve, reject) => {
-    const run = () => fn()
-      .then(r => { resolve(r); active--; drain(); })
-      .catch(e => { reject(e); active--; drain(); });
-    if (active < maxConcurrent) { active++; run(); }
-    else queue.push(run);
-  });
-};
-const apiLimiter = createLimiter(2);
+// Rate limiter global + retry con backoff exponencial: ver @/lib/apiRateLimit.
 
 // Helpers de identificación de conceptos (_normStr, sumIncomesByCategory,
 // sumOvertimeIncomes, getCalculatedBaseSalary, findCalculatedCost,
@@ -455,6 +408,18 @@ export default function PayrollManagement() {
   });
   const { data: activeLoans = [] } = activeLoansQuery;
 
+  // Préstamos con datos de desembolso registrados: el capital se incorpora a la
+  // boleta del período en que se desembolsó, con independencia de las cuotas.
+  const loansForDisbursementQuery = useQuery({
+    queryKey: ["loansForDisbursement"],
+    queryFn: async () => {
+      const loans = await withRetry(() => base44.entities.Loan.list("-created_date", 1000));
+      return (loans || []).filter(l => !l.is_deleted && l.disbursement_date && l.disbursement_method);
+    },
+    staleTime: 0,
+  });
+  const { data: loansForDisbursement = [] } = loansForDisbursementQuery;
+
   // Retenciones de Quinta Categoría aprobadas/aplicadas del ejercicio.
   // Se consultan con datos frescos al calcular la planilla para incorporar el
   // importe vigente como descuento (income_tax) en la boleta del empleado.
@@ -510,6 +475,9 @@ export default function PayrollManagement() {
           // Devolver a "Pendiente" las cuotas de préstamo descontadas en las boletas
           // que se reemplazan, para que vuelvan a descontarse en las nuevas.
           await revertLoanInstallments(stale.map(p => p.id));
+          // Liberar la asociación del desembolso en las boletas calculadas que se
+          // reemplazan, para que la nueva boleta lo incorpore una sola vez.
+          await releaseLoanDisbursements(stale);
           await mapWithConcurrency(stale, p => base44.entities.Payslip.delete(p.id));
         }
       }
@@ -529,12 +497,14 @@ export default function PayrollManagement() {
       
       // Marcar como "Aplicado" las cuotas de préstamo descontadas en cada boleta
       // (una cuota por mes y por préstamo activo) y asociarlas a la boleta.
-      await markLoanInstallmentsApplied(
-        payslips.map(p => ({
-          ...p,
-          id: createdPayslips.find(c => c.employee_id === p.employee_id)?.id,
-        }))
-      );
+      const createdWithIds = payslips.map(p => ({
+        ...p,
+        id: createdPayslips.find(c => c.employee_id === p.employee_id)?.id,
+      }));
+      await markLoanInstallmentsApplied(createdWithIds);
+      // Asociar el desembolso de préstamo a la boleta que lo incorporó: controla
+      // duplicados entre planillas, reintentos y solicitudes concurrentes.
+      await settleLoanDisbursements(createdWithIds);
 
       return createdPayslips;
     },
@@ -607,6 +577,7 @@ export default function PayrollManagement() {
     mutationFn: async (payslipId) => {
       // Devolver a "Pendiente" las cuotas de préstamo descontadas en esa boleta
       await revertLoanInstallments([payslipId]);
+      await releaseLoanDisbursements([payslipId]);
       await base44.entities.Payslip.delete(payslipId);
     },
     onSuccess: () => {
@@ -672,7 +643,7 @@ export default function PayrollManagement() {
         ["allEmployees"], ["attendanceRecords", selectedMonth, selectedYear], ["payrollConcepts", selectedMonth, selectedYear], ["rmv", selectedMonth, selectedYear], ["allAfps"],
         ["payrollConfig"], ["payslips", selectedMonth, selectedYear], ["approvedVacations"], ["manualOvertime", selectedMonth, selectedYear, payrollType], ["quintaCategoriaCalculos", selectedYear],
         ["loanInstallments", selectedMonth, selectedYear], ["activeLoans"], ["allWorkSchedules"], ["payrollHolidays"], ["payrollApprovedIncidents"],
-        ["payrollIncidentTypes"], ["allPayslips"], medicalIncidentsQueryKey(selectedYear),
+        ["payrollIncidentTypes"], ["allPayslips"], ["loansForDisbursement"], medicalIncidentsQueryKey(selectedYear),
       ];
       await Promise.all(criticalKeys.map(key => queryClient.refetchQueries({ queryKey: key, exact: true })));
 
@@ -713,6 +684,7 @@ export default function PayrollManagement() {
       const quintaCategoriaCalculos = queryClient.getQueryData(["quintaCategoriaCalculos", selectedYear]) ?? [];
       const loanInstallments = queryClient.getQueryData(["loanInstallments", selectedMonth, selectedYear]) ?? [];
       const activeLoansData = queryClient.getQueryData(["activeLoans"]) ?? [];
+      const loansForDisbursementData = queryClient.getQueryData(["loansForDisbursement"]) ?? [];
       const workSchedules = queryClient.getQueryData(["allWorkSchedules"]) ?? [];
       const holidayRecords = queryClient.getQueryData(["payrollHolidays"]) ?? [];
       const approvedIncidents = queryClient.getQueryData(["payrollApprovedIncidents"]) ?? [];
@@ -722,6 +694,8 @@ export default function PayrollManagement() {
       const affectationMap = buildAffectationMap(queryClient.getQueryData(["payrollIncidentTypes"]) ?? []);
       // Cuotas del período agrupadas por empleado (solo de préstamos activos)
       const loanInstallmentsByEmployee = buildInstallmentsByEmployee(loanInstallments, activeLoansData);
+      // Desembolsos de préstamo del período (capital entregado), independientes de las cuotas.
+      const loanDisbursementsByEmployee = buildDisbursementsByEmployee({ loans: loansForDisbursementData, payslips: allPayslipsData, month: selectedMonth, year: selectedYear, payrollType });
 
       const payrollNumber = `${payrollType === "Quincenal" ? "Q" : payrollType === "Mensual" ? "M" : payrollType === "SNP" ? "SNP" : "A"}-${selectedYear}-${String(selectedMonth).padStart(2, "0")}`;
     
@@ -1544,6 +1518,10 @@ export default function PayrollManagement() {
       );
       // Cuotas de préstamo descontadas en esta boleta
       const loanDeductionAmount = sumLoanDeduction(result.deductions);
+      // Desembolso de préstamo del período: es el capital entregado, no la cuota.
+      // Solo se suma al importe a entregar cuando la modalidad es "Por planilla".
+      const empLoanDisbursements = loanDisbursementsByEmployee[emp.id] || [];
+      const loanDisbursementAmount = roundMoney(empLoanDisbursements.filter(d => d.includes_in_payment).reduce((sum, d) => sum + d.amount, 0));
       // ── Retención de Quinta Categoría ──
       // La retención vigente del módulo reemplaza al descuento de renta basado en conceptos.
       const quintaResult = applyQuintaRetentionToResult(
@@ -1615,13 +1593,18 @@ export default function PayrollManagement() {
         // importe queda en el desglose (calculation_summary).
         absence_discount: absenceDiscountAmount,
         loan_deduction: loanDeductionAmount,
+        // Capital desembolsado por planilla: se suma una sola vez al importe a
+        // entregar; no entra en total_income, net_pay ni en las bases de aportes.
+        loan_disbursement: loanDisbursementAmount,
         advance_deduction: advanceDeduction,
         other_deductions: otherDeductionsFromCalc,
         total_deductions: adjustedDeductions,
         net_pay: adjustedNetPay,
         payment_date: `${selectedYear}-${String(selectedMonth).padStart(2,'0')}-${payrollType === "Quincenal" ? "15" : "30"}`,
         status: "Calculada",
-        calculation_summary: result.summary,
+        calculation_summary: empLoanDisbursements.length > 0
+          ? { ...result.summary, loan_disbursement: buildDisbursementSummary(empLoanDisbursements) }
+          : result.summary,
         calculation_log: result.calculationLog,
         has_errors: result.errors.length > 0,
         errors: result.errors,
@@ -1841,6 +1824,7 @@ export default function PayrollManagement() {
     try {
       // Devolver a "Pendiente" las cuotas de préstamo descontadas en esas boletas
       await revertLoanInstallments(toDelete.map(p => p.id));
+      await releaseLoanDisbursements(toDelete);
       await mapWithConcurrency(toDelete, p => base44.entities.Payslip.delete(p.id));
       queryClient.invalidateQueries(["payslips"]);
       queryClient.invalidateQueries(["allPayslips"]);
