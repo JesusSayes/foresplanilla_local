@@ -49,6 +49,7 @@ export function sanitizePayslip(payslip) {
     "commissions", "other_income", "total_income",
     "pension_deduction", "health_insurance", "income_tax",
     "tardiness_discount", "absence_discount", "loan_deduction", "loan_disbursement",
+    "disbursement_paid_amount", "pending_payment_amount",
     "advance_deduction", "other_deductions", "total_deductions",
     "net_pay",
   ];

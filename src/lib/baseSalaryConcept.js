@@ -12,6 +12,8 @@ const BASE_SALARY_CODES = ["00101", "0121"];
 /** ¿El concepto representa la remuneración básica con importe fijo? */
 export const isFixedBaseSalaryConcept = (concept) => {
   if (!concept) return false;
+  // El capital de préstamo nunca es remuneración básica, cualquiera sea su código.
+  if (concept.concept_function === "prestamo_entrega") return false;
   if (concept.system_logic_type || concept.is_dynamic) return false;
   const category = String(concept.concept_category || "").toLowerCase();
   const name = String(concept.concept_name || "").toLowerCase();
@@ -37,6 +39,8 @@ const BASE_SALARY_NAME_RE = /remuneraci[oó]n\s*(b[aá]sica|base)/i;
 /** ¿El concepto representa la remuneración básica, sea fijo o dinámico? */
 export const isBaseSalaryConcept = (concept) => {
   if (!concept) return false;
+  // El capital de préstamo nunca es remuneración básica, cualquiera sea su código.
+  if (concept.concept_function === "prestamo_entrega") return false;
   if (concept.system_logic_type) return false;
   const category = String(concept.concept_category || "").toLowerCase();
   if (category.includes("remuneración base") || category.includes("remuneracion base")) return true;

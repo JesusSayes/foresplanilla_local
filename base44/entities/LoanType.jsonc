@@ -15,6 +15,18 @@
       "type": "string",
       "description": "Descripci\u00f3n del tipo de pr\u00e9stamo"
     },
+    "disbursement_concept_id": {
+      "type": "string",
+      "description": "ID del concepto del cat\u00e1logo (PayrollConcept) que identifica el INGRESO por la entrega del capital. Debe ser un concepto de tipo Ingreso habilitado. Se hereda a los pr\u00e9stamos nuevos de este tipo."
+    },
+    "installment_concept_id": {
+      "type": "string",
+      "description": "ID del concepto del cat\u00e1logo que identifica el DESCUENTO de las cuotas del pr\u00e9stamo. Debe ser un concepto de tipo Descuento habilitado. Se hereda a los pr\u00e9stamos nuevos de este tipo."
+    },
+    "purchase_concept_id": {
+      "type": "string",
+      "description": "ID del concepto del cat\u00e1logo que identifica el DESCUENTO de una deuda sin entrega de dinero (compra de bien o servicio). Es independiente del concepto de cuota de pr\u00e9stamo."
+    },
     "is_active": {
       "type": "boolean",
       "default": true,

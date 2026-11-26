@@ -4,7 +4,7 @@
   "properties": {
     "employee_id": {
       "type": "string",
-      "description": "ID del empleado"
+      "description": "ID del empleado, o 'general' cuando el concepto se aplica a todos. Es la ASIGNACI\u00d3N del concepto; la definici\u00f3n (c\u00f3digo y descripci\u00f3n declarados) vive en los campos concept_code y concept_name/description."
     },
     "concept_type": {
       "type": "string",
@@ -35,15 +35,41 @@
     },
     "concept_name": {
       "type": "string",
-      "description": "Nombre del concepto (ej: Bono productividad, Pr\u00e9stamo)"
+      "description": "Descripci\u00f3n declarada del concepto. Es el texto que se muestra en la boleta junto al c\u00f3digo. Para los c\u00f3digos 1001\u20131020 la define libremente el empleador y es obligatoria."
     },
     "concept_code": {
       "type": "string",
-      "description": "C\u00f3digo \u00fanico del concepto (ej: ING001, DESC001)"
+      "description": "C\u00f3digo declarado del concepto, como texto (conserva ceros iniciales). Los c\u00f3digos 1001\u20131020 son de definici\u00f3n libre por el empleador: el c\u00f3digo no determina por s\u00ed mismo qu\u00e9 significa el concepto."
+    },
+    "concept_function": {
+      "type": "string",
+      "enum": [
+        "",
+        "remuneracion",
+        "no_remunerativo",
+        "descuento",
+        "prestamo_entrega",
+        "prestamo_cuota",
+        "compra_cuota",
+        "aporte_trabajador",
+        "aporte_empleador",
+        "otro"
+      ],
+      "default": "",
+      "description": "Funci\u00f3n del concepto en el sistema, independiente del c\u00f3digo y de su descripci\u00f3n. Permite validar qu\u00e9 concepto puede asociarse a cada operaci\u00f3n (entrega de pr\u00e9stamo, cuota de pr\u00e9stamo, descuento por compra). Vac\u00edo en los conceptos existentes: no se completa autom\u00e1ticamente."
+    },
+    "is_active": {
+      "type": "boolean",
+      "default": true,
+      "description": "Habilitado para nuevas operaciones. Un concepto deshabilitado conserva su lectura hist\u00f3rica (boletas ya emitidas) y no puede asociarse a nuevas entregas o descuentos."
+    },
+    "affects_pension_base": {
+      "type": "boolean",
+      "description": "Afectaci\u00f3n expl\u00edcita a la base previsional (AFP/ONP). Solo se usa cuando se declara: false excluye el importe de la base; si queda vac\u00edo se conserva el criterio por categor\u00eda. No se deduce de que el concepto sea un ingreso ni del rango de su c\u00f3digo."
     },
     "description": {
       "type": "string",
-      "description": "Descripci\u00f3n detallada del concepto"
+      "description": "Descripci\u00f3n ampliada del concepto. Obligatoria para habilitar un c\u00f3digo del rango 1001\u20131020."
     },
     "amount": {
       "type": "number",

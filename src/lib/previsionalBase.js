@@ -73,11 +73,20 @@ export const sumAttendanceDiscounts = (deductions = []) => {
 // conceptos (tardanzas, inasistencias y salidas anticipadas que el llamador aplica por
 // separado al neto para evitar duplicados). Se restan de la base una sola vez, aquí,
 // para que las fórmulas dinámicas y el aporte AFP/ONP usen la base ya ajustada.
+// Afectación previsional explícita: un concepto puede declarar que NO integra la
+// base (affects_pension_base = false) y el capital de préstamo nunca integra las
+// bases por aportes. No se deduce de que el concepto sea un ingreso ni del rango
+// de su código: solo de la declaración del concepto.
+const isPensionable = (concept) =>
+  concept?.affects_pension_base !== false &&
+  concept?.concept_function !== "prestamo_entrega";
+
 export const computePrevisionalVariables = (incomes = [], deductions = [], externalAttendanceDiscounts = 0) => {
-  const remuneracion_mensual = sumBaseRemuneration(incomes);
-  const remuneracion_vacacional = sumVacationIncomes(incomes);
-  const asignacion_familiar = sumFamilyAllowance(incomes);
-  const horas_extras = roundMoney(sumOvertimeIncomes(incomes));
+  const pensionableIncomes = (Array.isArray(incomes) ? incomes : []).filter(isPensionable);
+  const remuneracion_mensual = sumBaseRemuneration(pensionableIncomes);
+  const remuneracion_vacacional = sumVacationIncomes(pensionableIncomes);
+  const asignacion_familiar = sumFamilyAllowance(pensionableIncomes);
+  const horas_extras = roundMoney(sumOvertimeIncomes(pensionableIncomes));
   const descuentos_asistencia = roundMoney(
     sumAttendanceDiscounts(deductions) + Math.max(0, safePayrollNumber(externalAttendanceDiscounts))
   );

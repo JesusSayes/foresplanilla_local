@@ -22,6 +22,7 @@ import { format, addMonths } from "date-fns";
 import { es } from "date-fns/locale";
 import PermissionGuard from "../components/PermissionGuard";
 import LoanInstallmentsEditor from "@/components/loans/LoanInstallmentsEditor";
+import LoanConceptSelect from "@/components/loans/LoanConceptSelect";
 import { MAX_LOAN_INSTALLMENTS } from "@/lib/loanPayroll";
 import {
   DEBT_ORIGINS,
@@ -72,6 +73,9 @@ const emptyLoanForm = () => ({
   disbursement_reference: "",
   disbursement_confirmed: false,
   disbursement_confirmed_date: "",
+  disbursement_concept_id: "",
+  installment_concept_id: "",
+  purchase_concept_id: "",
   notes: "",
 });
 
@@ -140,6 +144,25 @@ export default function LoanManagement() {
       }
       return types;
     },
+  });
+
+  // Catálogo de conceptos: las asociaciones de préstamos se guardan por ID.
+  const { data: conceptCatalog = [] } = useQuery({
+    queryKey: ["payrollConceptCatalog"],
+    queryFn: async () => {
+      const res = await base44.entities.PayrollConcept.list();
+      return Array.isArray(res) ? res : (res?.items || []);
+    },
+    staleTime: 0,
+  });
+
+  const updateLoanTypeConceptsMutation = useMutation({
+    mutationFn: async ({ id, data }) => base44.entities.LoanType.update(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries(["loanTypes"]);
+      toast.success("Conceptos del tipo de préstamo actualizados");
+    },
+    onError: () => toast.error("No se pudo actualizar el tipo de préstamo"),
   });
 
   const { data: loans = [] } = useQuery({
@@ -351,6 +374,17 @@ export default function LoanManagement() {
   const disbursementLocked = Boolean(editingLinkedPayslip && editingLinkedPayslip.status !== "Calculada");
   // Deuda sin entrega de dinero (compra de bien o servicio): no lleva desembolso.
   const isPurchaseOrigin = loanFormData.debt_origin === DEBT_ORIGIN_PURCHASE;
+  // Conceptos asociados que faltan para que la operación se refleje en planilla.
+  const missingLoanConcepts = [];
+  if (!isPurchaseOrigin && !loanFormData.disbursement_concept_id) {
+    missingLoanConcepts.push("Falta el concepto de entrega del capital: la boleta no podrá mostrar el ingreso.");
+  }
+  if (!loanFormData.installment_concept_id) {
+    missingLoanConcepts.push("Falta el concepto de cuota: las cuotas no se descontarán en planilla.");
+  }
+  if (isPurchaseOrigin && !loanFormData.purchase_concept_id) {
+    missingLoanConcepts.push("Falta el concepto de descuento por compra: la deuda no se descontará.");
+  }
   // Registro anterior con modalidad histórica y sin medio registrado.
   const isLegacyLoan = Boolean(editingLoan?.disbursement_method) && !editingLoan?.disbursement_medium;
 
@@ -500,6 +534,9 @@ export default function LoanManagement() {
       disbursement_method: loan.disbursement_method || "",
       disbursement_confirmed: Boolean(loan.disbursement_confirmed),
       disbursement_confirmed_date: loan.disbursement_confirmed_date || "",
+      disbursement_concept_id: loan.disbursement_concept_id || "",
+      installment_concept_id: loan.installment_concept_id || "",
+      purchase_concept_id: loan.purchase_concept_id || "",
       notes: loan.notes || "",
     });
     // Precargar las cuotas existentes (pendientes) del préstamo; si no coinciden
@@ -654,6 +691,47 @@ export default function LoanManagement() {
               </CardContent>
             </Card>
           )}
+
+          {/* Conceptos por tipo de préstamo: se configuran una vez y se heredan */}
+          <Card className="border-0 shadow-lg mb-6">
+            <CardHeader className="border-b bg-slate-50/50">
+              <CardTitle className="text-lg font-bold">Conceptos de préstamos por tipo</CardTitle>
+              <p className="text-sm text-slate-600 mt-1">
+                Cada tipo hereda estos conceptos a sus préstamos nuevos. Se toman del catálogo de
+                Conceptos de Planilla: ningún código está escrito en el sistema.
+              </p>
+            </CardHeader>
+            <CardContent className="p-6 space-y-3">
+              {loanTypes.length === 0 ? (
+                <p className="text-sm text-slate-500">No hay tipos de préstamo registrados.</p>
+              ) : loanTypes.map(type => (
+                <div key={type.id} className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end border border-slate-200 rounded-lg p-3">
+                  <p className="text-sm font-semibold text-slate-900">{type.name}</p>
+                  <LoanConceptSelect
+                    label="Entrega del capital"
+                    conceptType="Ingreso"
+                    catalog={conceptCatalog}
+                    value={type.disbursement_concept_id}
+                    onChange={(v) => updateLoanTypeConceptsMutation.mutate({ id: type.id, data: { disbursement_concept_id: v } })}
+                  />
+                  <LoanConceptSelect
+                    label="Cuota de préstamo"
+                    conceptType="Descuento"
+                    catalog={conceptCatalog}
+                    value={type.installment_concept_id}
+                    onChange={(v) => updateLoanTypeConceptsMutation.mutate({ id: type.id, data: { installment_concept_id: v } })}
+                  />
+                  <LoanConceptSelect
+                    label="Descuento por compra"
+                    conceptType="Descuento"
+                    catalog={conceptCatalog}
+                    value={type.purchase_concept_id}
+                    onChange={(v) => updateLoanTypeConceptsMutation.mutate({ id: type.id, data: { purchase_concept_id: v } })}
+                  />
+                </div>
+              ))}
+            </CardContent>
+          </Card>
 
           <Card className="border-0 shadow-lg mb-6">
             <CardHeader className="border-b bg-slate-50/50">
@@ -821,6 +899,9 @@ export default function LoanManagement() {
                               En boleta {linkedPayslipOf(loan).period || `${linkedPayslipOf(loan).month}/${linkedPayslipOf(loan).year}`} · {linkedPayslipOf(loan).status}
                             </Badge>
                           )}
+                          {(!loan.installment_concept_id || (!isDebtWithoutDelivery(loan) && !loan.disbursement_concept_id)) && (
+                            <Badge className="bg-amber-100 text-amber-700">Conceptos sin asociar</Badge>
+                          )}
                         </div>
 
                         {paidInstallments > 0 && (
@@ -935,7 +1016,18 @@ export default function LoanManagement() {
                     </label>
                     <Select 
                       value={loanFormData.loan_type_id}
-                      onValueChange={(value) => { setFormError(""); setLoanFormData({ ...loanFormData, loan_type_id: value }); }}
+                      onValueChange={(value) => {
+                        setFormError("");
+                        // Los conceptos se heredan del tipo; se pueden ajustar por préstamo.
+                        const type = loanTypes.find(t => t.id === value) || {};
+                        setLoanFormData({
+                          ...loanFormData,
+                          loan_type_id: value,
+                          disbursement_concept_id: type.disbursement_concept_id || loanFormData.disbursement_concept_id,
+                          installment_concept_id: type.installment_concept_id || loanFormData.installment_concept_id,
+                          purchase_concept_id: type.purchase_concept_id || loanFormData.purchase_concept_id,
+                        });
+                      }}
                     >
                       <SelectTrigger>
                         <SelectValue placeholder="Seleccionar tipo" />
@@ -948,6 +1040,49 @@ export default function LoanManagement() {
                         ))}
                       </SelectContent>
                     </Select>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-4 space-y-3">
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">Conceptos asociados (catálogo de planilla)</p>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Se heredan del tipo de préstamo y definen el código y la descripción que aparecerán
+                        en la boleta. Se guarda el identificador del concepto, no el código.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <LoanConceptSelect
+                        label="Entrega del capital"
+                        conceptType="Ingreso"
+                        catalog={conceptCatalog}
+                        value={loanFormData.disbursement_concept_id}
+                        onChange={(v) => setLoanFormData({ ...loanFormData, disbursement_concept_id: v })}
+                      />
+                      <LoanConceptSelect
+                        label="Cuota de préstamo"
+                        conceptType="Descuento"
+                        catalog={conceptCatalog}
+                        value={loanFormData.installment_concept_id}
+                        onChange={(v) => setLoanFormData({ ...loanFormData, installment_concept_id: v })}
+                      />
+                      <LoanConceptSelect
+                        label="Descuento por compra"
+                        conceptType="Descuento"
+                        catalog={conceptCatalog}
+                        value={loanFormData.purchase_concept_id}
+                        onChange={(v) => setLoanFormData({ ...loanFormData, purchase_concept_id: v })}
+                      />
+                    </div>
+                    {missingLoanConcepts.length > 0 && (
+                      <div className="text-xs text-amber-700 space-y-0.5">
+                        {missingLoanConcepts.map((message, idx) => (
+                          <p key={idx} className="flex items-start gap-1.5">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                            {message}
+                          </p>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-2 gap-4">
