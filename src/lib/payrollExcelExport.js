@@ -6,7 +6,7 @@ import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { toast } from "sonner";
 import { safePayrollNumber, roundMoney } from "@/lib/payrollUtils";
-import { payslipDisbursementAmount, payslipInformativeDisbursement, payslipDisbursementItems, disbursementMeansLabel } from "@/lib/loanDisbursement";
+import { payslipCapitalAmount, payslipPaidAmount, payslipPendingBalance, payslipDisbursementItems, disbursementMeansLabel } from "@/lib/loanDisbursement";
 import {
   getCostFromSummary,
   computeDedupedTotalIncome,
@@ -33,8 +33,11 @@ export const exportPayslipsToExcel = (payslipsData, allEmployees = [], filename,
     const netoPagar = dedupedTotalIncome != null
       ? dedupedTotalIncome - safeNum(p.total_deductions)
       : safeNum(p.net_pay);
-    // Capital de préstamo desembolsado por planilla: se entrega junto con el neto.
-    const desembolsoPlanilla = roundMoney(payslipDisbursementAmount(p));
+    // Capital de préstamo incorporado a la boleta: ya está dentro del neto. El saldo
+    // pendiente de abono es lo que todavía corresponde entregar.
+    const capitalPrestamo = roundMoney(payslipCapitalAmount(p));
+    const entregado = roundMoney(payslipPaidAmount(p));
+    const saldoPendiente = roundMoney(payslipPendingBalance(p));
     // Desglose AFP/ONP desde el breakdown (coincide con el PDF de la boleta)
     const afp = getAfpBreakdown(p);
     // Detalle PLAME conciliable del descanso médico (misma instantánea de la boleta).
@@ -91,13 +94,13 @@ export const exportPayslipsToExcel = (payslipsData, allEmployees = [], filename,
       ),
       "Desc. Adelanto": safeNum(p.advance_deduction),
       "Desc. Préstamo": safeNum(p.loan_deduction),
-      "Desembolso Préstamo": desembolsoPlanilla,
-      "Entrega de Préstamo (Informativo)": roundMoney(payslipInformativeDisbursement(p)),
-      "Detalle Desembolsos": payslipDisbursementItems(p).map(i => `${i.date} | ${disbursementMeansLabel(i)} | ${i.reference || ""} | S/ ${safeNum(i.amount).toFixed(2)}`).join("; "),
+      "Capital Préstamo": capitalPrestamo,
+      "Detalle Desembolsos": payslipDisbursementItems(p).map(i => `${i.concept_code || ""} | ${i.concept_name || ""} | ${i.date} | ${disbursementMeansLabel(i)} | ${i.reference || ""} | S/ ${safeNum(i.amount).toFixed(2)}`).join("; "),
+      "Préstamo ya entregado": entregado,
       "Otros Descuentos": safeNum(p.other_deductions),
       "Total Descuentos": safeNum(p.total_deductions),
       "Neto a Pagar": netoPagar,
-      "Total a Entregar": roundMoney(netoPagar + desembolsoPlanilla),
+      "Saldo Pendiente de Abono": saldoPendiente,
       "Estado": p.status || "Calculada",
     };
   });

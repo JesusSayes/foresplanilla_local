@@ -1,3 +1,4 @@
+import { splitConceptMetadata, enrichConceptMetadata, saveConceptMetadata, validateCatalogChange } from "../../services/loanConceptMetadata.js";
 import prisma from "../../config/prisma.js";
 import { generate24HexId } from '../../utils/idGenerator.js';
 
@@ -7,9 +8,9 @@ export const getAll = async (req, res) => {
       // orderBy: { code: 'asc' }
       orderBy: { created_date: 'asc' }
     });
-    res.json(concepts);
+    res.json(await enrichConceptMetadata(prisma, "payroll_concept", concepts));
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(error.code === "P2034" ? 409 : error.status || 500).json({ error: error.message });
   }
 };
 
@@ -19,36 +20,42 @@ export const getById =  async (req, res) => {
       where: { id: req.params.id }
     });
     if (!concept) return res.status(404).json({ error: 'Concept not found' });
-    res.json(concept);
+    res.json(await enrichConceptMetadata(prisma, "payroll_concept", concept));
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(error.code === "P2034" ? 409 : error.status || 500).json({ error: error.message });
   }
 };
 
 export const create = async (req, res) => {
   try {
-    const { id, ...data } = req.body;
-    const concept = await prisma.payroll_concept.create({
-      data: {
-        id: generate24HexId(),
-        ...data
-      }
-    });
-    res.status(201).json(concept);
+    const { id, ...body } = req.body;
+    const { data, metadata } = splitConceptMetadata('payroll_concept', body);
+    const concept = await prisma.$transaction(async db => {
+      await validateCatalogChange(db, body);
+      const created = await db.payroll_concept.create({ data: { id: generate24HexId(), ...data } });
+      await saveConceptMetadata(db, 'payroll_concept', created.id, metadata);
+      return created;
+    }, { isolationLevel: 'Serializable' });
+    res.status(201).json(await enrichConceptMetadata(prisma, "payroll_concept", concept));
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(error.code === "P2034" ? 409 : error.status || 500).json({ error: error.message });
   }
 };
 
 export const update = async (req, res) => {
   try {
-    const concept = await prisma.payroll_concept.update({
-      where: { id: req.params.id },
-      data: req.body
-    });
-    res.json(concept);
+    const { data, metadata } = splitConceptMetadata('payroll_concept', req.body);
+    const concept = await prisma.$transaction(async db => {
+      const current = await enrichConceptMetadata(db, 'payroll_concept', await db.payroll_concept.findUnique({ where: { id: req.params.id } }));
+      if (!current) throw Object.assign(new Error('Concept not found'), { status: 404 });
+      await validateCatalogChange(db, { ...current, ...req.body }, current.id);
+      const updated = await db.payroll_concept.update({ where: { id: current.id }, data });
+      await saveConceptMetadata(db, 'payroll_concept', current.id, metadata);
+      return updated;
+    }, { isolationLevel: 'Serializable' });
+    res.json(await enrichConceptMetadata(prisma, "payroll_concept", concept));
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(error.code === "P2034" ? 409 : error.status || 500).json({ error: error.message });
   }
 };
 
@@ -59,7 +66,7 @@ export const remove = async (req, res) => {
     });
     res.status(204).send();
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(error.code === "P2034" ? 409 : error.status || 500).json({ error: error.message });
   }
 };
 
@@ -88,10 +95,10 @@ export const filter = async (req, res) => {
       }
     });
 
-    res.json(concepts);
+    res.json(await enrichConceptMetadata(prisma, "payroll_concept", concepts));
   } catch (error) {
     console.error('Error filtering payroll concepts:', error);
-    res.status(500).json({ error: error.message });
+    res.status(error.code === "P2034" ? 409 : error.status || 500).json({ error: error.message });
   }
 };
 

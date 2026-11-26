@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { applyLoanInstallments, revertLoanInstallments } from '../services/loanPayroll.js';
 import { readFileSync } from 'node:fs';
 import { transformSync } from 'esbuild';
+import * as payrollConceptCatalog from '../../src/lib/payrollConceptCatalog.js';
 import * as loanDisbursement from '../../src/lib/loanDisbursement.js';
 import * as payrollUtils from '../../src/lib/payrollUtils.js';
 
@@ -88,17 +89,40 @@ test('agrupación excluye préstamos eliminados, cancelados y cuotas omitidas', 
 test('cuotas de compras y préstamos se separan sin perder el total aplicado', () => {
   const conceptsModule = { exports: {} };
   new Function('require', 'module', 'exports', transformSync(readFileSync(new URL('../../src/lib/loanPayrollConcepts.js', import.meta.url), 'utf8'), { format: 'cjs' }).code)(
-    name => ({ '@/lib/payrollUtils': payrollUtils, '@/lib/loanPayroll': module.exports, '@/lib/loanDisbursement': loanDisbursement }[name]),
+    name => ({ '@/lib/payrollUtils': payrollUtils, '@/lib/loanPayroll': module.exports, '@/lib/loanDisbursement': loanDisbursement, '@/lib/payrollConceptCatalog': payrollConceptCatalog }[name]),
     conceptsModule, conceptsModule.exports,
   );
-  const installments = [{ amount: 100, debt_origin: 'Desembolso de dinero' }, { amount: 50, debt_origin: 'Compra de bien o servicio' }];
+  const installments = [{ amount: 100, debt_origin: 'Desembolso de dinero', installment_concept_id: 'cuota' }, { amount: 50, debt_origin: 'Compra de bien o servicio', purchase_concept_id: 'compra' }];
   for (const hasConfiguredLoanConcept of [false, true]) {
-    const plan = conceptsModule.exports.buildLoanConceptsForEmployee({ employeeId: 'e1', installments, hasConfiguredLoanConcept });
+    const plan = conceptsModule.exports.buildLoanConceptsForEmployee({ employeeId: 'e1', installments, catalog: [
+      { id: 'cuota', concept_code: '0706', concept_name: 'Descuento cuota', concept_type: 'Descuento' },
+      { id: 'compra', concept_code: '0705', concept_name: 'Descuento compra', concept_type: 'Descuento' },
+    ] });
     assert.deepEqual(plan.installmentsForCalc, [installments[0]]);
-    const purchase = plan.concepts.find(c => c.concept_name === module.exports.PURCHASE_DEBT_CONCEPT_NAME);
+    const purchase = plan.concepts.find(c => c.concept_id === 'compra');
     assert.equal(purchase.amount, 50);
-    assert.equal(purchase.concept_code, '');
+    assert.equal(purchase.concept_code, '0705');
     assert.equal(sumLoanDeduction([{ system_logic_type: 'loan_installment', calculated_amount: 100 }, { ...purchase, calculated_amount: purchase.amount }]), 150);
-    assert.equal(plan.concepts.filter(c => c.concept_code === '0706').length, hasConfiguredLoanConcept ? 0 : 1);
+    assert.equal(plan.concepts.filter(c => c.concept_code === '0706').length, 1);
+  }
+});
+
+test('backend valida el concepto de cuota antes de aplicar el descuento', async () => {
+  for (const disabled of [false, true]) {
+    const { db, loans, installments } = setup();
+    loans[0].installment_concept_id = 'cuota';
+    const concept = { id: 'cuota', concept_type: 'Descuento', concept_name: 'Cuota configurada', concept_code: '0706', is_active: !disabled };
+    db.payroll_concept = { async findMany() { return [concept]; } };
+    db.$queryRawUnsafe = async sql => sql.includes('public.payroll_concept') ? [concept] : loans;
+    const p = { ...payslip, calculation_summary: { breakdown: { deductions: { items: [
+      { concept_id: 'cuota', concept_function: 'prestamo_cuota', concept_code: '0706', name: 'Cuota configurada', amount: 33.34 },
+    ] } } } };
+    if (disabled) {
+      await assert.rejects(applyLoanInstallments(db, [p]), { status: 409 });
+      assert.equal(installments[0].status, 'Pendiente');
+    } else {
+      await applyLoanInstallments(db, [p]);
+      assert.equal(installments[0].status, 'Aplicado');
+    }
   }
 });

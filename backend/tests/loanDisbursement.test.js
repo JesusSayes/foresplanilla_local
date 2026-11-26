@@ -5,14 +5,15 @@ import { bulkCreate } from '../controllers/payroll/payslipController.js';
 import { create as createLoan, update as updateLoan } from '../controllers/payroll/loanController.js';
 import {
   applyLoanDisbursements, releaseLoanDisbursements, guardDisbursementUpdate,
-  splitLoanDisbursement, validateLoanDisbursement, exposePayslipDisbursement,
+  splitLoanDisbursement, validateLoanDisbursement, exposePayslipDisbursement, syncConfirmedDisbursement,
 } from '../services/loanDisbursement.js';
 import { serializeLoanData } from '../utils/loanData.js';
 import {
   buildDisbursementEntry, buildDisbursementSummary, buildDisbursementsByEmployee,
-  payslipTotalToDeliver, payslipInformativeDisbursement,
+  payslipTotalToDeliver, payslipInformativeDisbursement, payslipPendingBalance,
 } from '../../src/lib/loanDisbursement.js';
 
+const capitalConcept = { id: 'capital', concept_code: '1006', concept_name: 'PRÉSTAMO', description: 'Capital de préstamo', concept_type: 'Ingreso', concept_function: 'prestamo_entrega', is_active: true };
 const loan = { id: 'l1', employee_id: 'e1', status: 'Activo', amount: '1200.00',
   total_installments: 6, monthly_amount: '200', start_date: new Date('2026-12-01'),
   disbursement_date: '2026-11-25', disbursement_method: 'Por planilla',
@@ -28,6 +29,8 @@ function database(initialLoans = [loan]) {
   const db = {
     async $queryRawUnsafe(sql, ...params) {
       queries.push({ sql, params });
+      if (sql.includes('public.payroll_concept')) return [structuredClone(capitalConcept)];
+      if (sql.includes('public.payslip')) return structuredClone(state.payslips.filter(p => p.id === params[0]));
       assert.ok(sql.includes('public.loan'));
       if (sql.includes('disbursement_payslip_id = ANY')) return structuredClone(state.loans.filter(l => params[0].includes(l.disbursement_payslip_id)));
       return structuredClone(state.loans.filter(l => Array.isArray(params[0]) ? params[0].includes(l.id) : l.id === params[0]));
@@ -35,7 +38,8 @@ function database(initialLoans = [loan]) {
     async $executeRawUnsafe(sql, ...params) {
       queries.push({ sql, params });
       if (sql.includes('UPDATE public.payslip')) {
-        Object.assign(state.payslips.find(p => p.id === params[0]), { loan_disbursement: params[1], calculation_summary: JSON.parse(params[2]) });
+        if (sql.includes('calculation_summary = $2')) Object.assign(state.payslips.find(p => p.id === params[0]), { calculation_summary: JSON.parse(params[1]), disbursement_paid_amount: params[2], pending_payment_amount: params[3] });
+        else Object.assign(state.payslips.find(p => p.id === params[0]), { loan_disbursement: params[1], calculation_summary: JSON.parse(params[2]), disbursement_paid_amount: params[3], pending_payment_amount: params[4] });
       } else if (sql.includes('disbursement_payslip_id = NULL')) {
         state.loans.filter(l => params[0].includes(l.disbursement_payslip_id)).forEach(l => { l.disbursement_payslip_id = null; });
       } else if (sql.includes('disbursement_payslip_id = $2')) {
@@ -56,6 +60,7 @@ function database(initialLoans = [loan]) {
       },
       async deleteMany({ where }) { state.payslips = state.payslips.filter(p => !where.id.in.includes(p.id)); },
     },
+    payroll_concept: { async findMany() { return [structuredClone(capitalConcept)]; } },
     loaninstallment: { async findMany() { return []; }, async count() { return 0; } },
     loan: {
       async create({ data }) {
@@ -79,12 +84,12 @@ function database(initialLoans = [loan]) {
 }
 
 test('capital del mes independiente de cuotas; solo mensual; omite históricos incompletos', () => {
-  const args = { loans: [loan], month: 11, year: 2026, payrollType: 'Mensual' };
-  assert.equal(buildDisbursementsByEmployee(args).e1[0].amount, 1200);
+  const args = { loans: [{ ...loan, disbursement_concept_id: 'capital' }], catalog: [capitalConcept], month: 11, year: 2026, payrollType: 'Mensual' };
+  assert.equal(buildDisbursementsByEmployee(args).byEmployee.e1[0].amount, 1200);
   for (const change of [{ month: 12 }, { payrollType: 'Quincenal' }, { payrollType: 'Adicional' },
     { loans: [{ ...loan, disbursement_date: null }] }, { loans: [{ ...loan, status: 'Cancelado' }] },
     { loans: [{ ...loan, is_deleted: true }] }]) {
-    assert.deepEqual(buildDisbursementsByEmployee({ ...args, ...change }), {});
+    assert.deepEqual(buildDisbursementsByEmployee({ ...args, ...change }), { byEmployee: {}, issues: [] });
   }
   assert.equal(payslipTotalToDeliver(slip()), 2000);
   assert.equal(slip().total_income, 1000);
@@ -213,7 +218,7 @@ test('capital de 3000 confirmado en octubre se informa sin pagar de nuevo ni ant
   const confirmed = { ...loan, amount: 3000, disbursement_date: '2026-10-01',
     start_date: '2026-11-01', disbursement_confirmed: true, disbursement_confirmed_date: '2026-10-01' };
   const args = { loans: [confirmed], payslips: [], month: 10, year: 2026, payrollType: 'Mensual' };
-  const items = buildDisbursementsByEmployee(args).e1;
+  const items = [buildDisbursementEntry(confirmed)];
   assert.equal(items.length, 1);
   assert.equal(items[0].amount, 3000);
   assert.equal(items[0].includes_in_payment, false);
@@ -233,7 +238,7 @@ test('capital de 3000 confirmado en octubre se informa sin pagar de nuevo ni ant
   assert.equal(state.loans[0].disbursement_payslip_id, null);
   await applyLoanDisbursements(db, [p]);
   assert.equal(payslipTotalToDeliver(p), 1024.24);
-  assert.deepEqual(buildDisbursementsByEmployee({ ...args, month: 11 }), {});
+  assert.deepEqual(buildDisbursementsByEmployee({ ...args, month: 11 }), { byEmployee: {}, issues: [] });
 });
 
 
@@ -245,7 +250,7 @@ test('compras sin entrega: valida sustento, separa campos de Prisma y no genera 
   // Las asociaciones internas no se reciben del cliente.
   assert.equal(data.debt_origin, undefined);
   validateLoanDisbursement(null, data, patch, true);
-  assert.deepEqual(buildDisbursementsByEmployee({ loans: [purchase], month: 11, year: 2026, payrollType: 'Mensual' }), {});
+  assert.deepEqual(buildDisbursementsByEmployee({ loans: [purchase], month: 11, year: 2026, payrollType: 'Mensual' }), { byEmployee: {}, issues: [] });
   assert.throws(() => validateLoanDisbursement(purchase, {}, { supporting_document: '' }), { status: 409 });
   assert.throws(() => validateLoanDisbursement(purchase, {}, { disbursement_medium: 'Transferencia' }), { status: 409 });
   const { db } = database([purchase]);
@@ -257,9 +262,9 @@ test('transferencia confirmada informa una sola vez y protege sus datos', async 
     disbursement_medium: 'Transferencia', disbursement_entity: 'BCP', disbursement_reference: 'OP-123',
     disbursement_confirmed: true, disbursement_confirmed_date: '2026-11-25' };
   validateLoanDisbursement(null, transfer, {}, true);
-  const args = { loans: [transfer], month: 11, year: 2026, payrollType: 'Mensual' };
-  assert.equal(buildDisbursementsByEmployee(args).e1[0].includes_in_payment, false);
-  assert.deepEqual(buildDisbursementsByEmployee({ ...args, loans: [{ ...transfer, disbursement_confirmed: false }] }), {});
+  const args = { loans: [{ ...transfer, disbursement_concept_id: 'capital' }], catalog: [capitalConcept], month: 11, year: 2026, payrollType: 'Mensual' };
+  assert.equal(buildDisbursementsByEmployee(args).byEmployee.e1[0].included_in_net, true);
+  assert.equal(buildDisbursementsByEmployee({ ...args, loans: [{ ...args.loans[0], disbursement_confirmed: false }] }).byEmployee.e1[0].confirmed, false);
   const { db, state } = database([transfer]);
   const p = slip(transfer); state.payslips.push(p);
   await applyLoanDisbursements(db, [p]);
@@ -269,4 +274,52 @@ test('transferencia confirmada informa una sola vez y protege sus datos', async 
   for (const patch of [{ debt_origin: 'Compra de bien o servicio' }, { disbursement_medium: 'Cheque' }, { disbursement_reference: 'other' }]) {
     assert.throws(() => validateLoanDisbursement(transfer, {}, patch), { status: 409 });
   }
+});
+
+
+function modernSlip(l) {
+  const entry = buildDisbursementEntry(l, capitalConcept);
+  const paid = l.disbursement_confirmed ? Number(l.amount) : 0;
+  return { ...slip(l), total_income: 2223 + Number(l.amount), total_deductions: 1198.76,
+    net_pay: 1024.24 + Number(l.amount), loan_disbursement: Number(l.amount),
+    disbursement_paid_amount: paid, pending_payment_amount: 1024.24 + Number(l.amount) - paid,
+    calculation_summary: {
+      loan_disbursement: buildDisbursementSummary([entry], { includedInNet: true, paidAmount: paid }),
+      breakdown: { incomes: { items: [{ name: 'Remuneración y asignación', amount: 2223 },
+        { concept_id: 'capital', concept_code: '1006', concept_function: 'prestamo_entrega', name: 'PRÉSTAMO', amount: Number(l.amount) }] } },
+    } };
+}
+
+test('capital dentro del neto: 4024.24 documental y 1024.24 pendiente; regeneración sin duplicar', async () => {
+  const l = { ...loan, amount: 3000, disbursement_concept_id: 'capital', disbursement_confirmed: true };
+  const { db, state } = database([l]);
+  const p = modernSlip(l); state.payslips.push(p);
+  await applyLoanDisbursements(db, [p]);
+  assert.equal(payslipTotalToDeliver(p), 4024.24);
+  assert.equal(payslipPendingBalance(p), 1024.24);
+  assert.equal(exposePayslipDisbursement(p).loan_disbursement, 3000);
+  await assert.rejects(applyLoanDisbursements(db, [{ ...p, id: 'p2' }]), { status: 409 });
+  await releaseLoanDisbursements(db, [p]);
+  await applyLoanDisbursements(db, [p]);
+  assert.equal(payslipPendingBalance(p), 1024.24);
+  for (const mutate of [
+    p => { p.pending_payment_amount = 4024.24; },
+    p => { p.total_income += 3000; },
+    p => { p.calculation_summary.breakdown.incomes.items.push(p.calculation_summary.breakdown.incomes.items[1]); },
+    p => { p.calculation_summary.loan_disbursement.items[0].concept_code = '1008'; },
+  ]) {
+    const forged = structuredClone(p); mutate(forged);
+    await assert.rejects(applyLoanDisbursements(db, [forged]), { status: 409 });
+  }
+});
+
+test('confirmación posterior cambia el saldo sin alterar el neto ni el concepto guardado', async () => {
+  const l = { ...loan, amount: 3000, disbursement_concept_id: 'capital' };
+  const { db, state } = database([l]); const p = modernSlip(l); state.payslips.push(p);
+  await applyLoanDisbursements(db, [p]);
+  assert.equal(payslipPendingBalance(p), 4024.24);
+  await syncConfirmedDisbursement(db, state.loans[0], { disbursement_confirmed: true });
+  assert.equal(state.payslips[0].net_pay, 4024.24);
+  assert.equal(payslipPendingBalance(state.payslips[0]), 1024.24);
+  assert.equal(state.payslips[0].calculation_summary.loan_disbursement.items[0].concept_code, '1006');
 });

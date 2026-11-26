@@ -34,8 +34,14 @@ export const buildInstallmentsByEmployee = (installments = [], activeLoans = [],
     if (!["Pendiente", "Aplicado"].includes(inst.status)) return;
     if (!byEmployee[loan.employee_id]) byEmployee[loan.employee_id] = [];
     // El origen acompaña a la cuota para separar el descuento de préstamo del de
-    // una deuda por compra de bien o servicio.
-    byEmployee[loan.employee_id].push({ ...inst, debt_origin: loan.debt_origin || "" });
+    // una deuda por compra de bien o servicio. Los conceptos asociados viajan con
+    // la cuota para resolverlos contra el catálogo (nunca por código escrito).
+    byEmployee[loan.employee_id].push({
+      ...inst,
+      debt_origin: loan.debt_origin || "",
+      installment_concept_id: loan.installment_concept_id || "",
+      purchase_concept_id: loan.purchase_concept_id || "",
+    });
   });
   return byEmployee;
 };

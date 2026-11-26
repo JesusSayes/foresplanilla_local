@@ -5,7 +5,7 @@ import { AlertCircle, Edit2, Eye } from "lucide-react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import ConceptsManager from "@/components/payroll/ConceptsManager";
-import { payslipInformativeDisbursement } from "@/lib/loanDisbursement";
+import { payslipCapitalAmount, payslipPendingBalance } from "@/lib/loanDisbursement";
 
 /**
  * Tarjeta de un trabajador en la vista previa de planilla: sus conceptos, montos,
@@ -154,17 +154,10 @@ export default function PayrollPreviewCard({
         </div>
       )}
 
-      {(payslip.loan_disbursement || 0) > 0 && (
+      {payslipCapitalAmount(payslip) > 0 && (
         <div className="mt-3 p-2 bg-blue-50 border border-blue-200 rounded text-sm text-blue-800">
-          Desembolso de préstamo por planilla: S/ {Number(payslip.loan_disbursement).toFixed(2)}
-          {" "}(se suma al importe a entregar en este período, no al neto de la remuneración)
-        </div>
-      )}
-
-      {payslipInformativeDisbursement(payslip) > 0 && (
-        <div className="mt-3 p-2 bg-slate-50 border border-slate-200 rounded text-sm text-slate-700">
-          Entrega de préstamo — informativo: S/ {payslipInformativeDisbursement(payslip).toFixed(2)}
-          {" "}(no se suma al importe a entregar)
+          Capital de préstamo incluido en el neto: S/ {payslipCapitalAmount(payslip).toFixed(2)}
+          {" "}· Saldo pendiente de abono: S/ {payslipPendingBalance(payslip).toFixed(2)}
         </div>
       )}
 

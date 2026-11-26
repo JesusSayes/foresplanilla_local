@@ -6,8 +6,8 @@ import { Building2, FileSpreadsheet, X, Users, DollarSign, FileText } from "luci
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import * as XLSX from "xlsx";
-import { payslipTotalToDeliver } from "@/lib/loanDisbursement";
 import { formatMoney } from "@/lib/payrollUtils";
+import { payslipPendingBalance } from "@/lib/loanDisbursement";
 
 export default function CartasBancosModal({ grupo, allEmployees, companyInfo, banks, onClose }) {
   const [printing, setPrinting] = useState(null); // bank name being printed
@@ -22,9 +22,9 @@ export default function CartasBancosModal({ grupo, allEmployees, companyInfo, ba
       if (!map[bankName]) {
         map[bankName] = { bankName, items: [], total: 0 };
       }
-      // Importe a abonar: neto de la remuneración más el capital de préstamo
-      // desembolsado por planilla (se entrega al trabajador en este período).
-      const neto = payslipTotalToDeliver(p);
+      // Importe a abonar: neto de la boleta. El capital de préstamo ya está incluido
+      // en el neto; payslipPendingBalance conserva la lectura de las boletas antiguas.
+      const neto = payslipPendingBalance(p);
       map[bankName].items.push({ payslip: p, employee: emp, neto });
       map[bankName].total += neto;
     });

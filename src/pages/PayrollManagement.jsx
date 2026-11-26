@@ -17,7 +17,6 @@ import {
 import { usePermissions } from "../components/hooks/usePermissions";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
-import { parseDateLima } from "@/lib/dateUtils";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
 import AttendancePeriodModal from "../components/payroll/AttendancePeriodModal";
@@ -28,12 +27,8 @@ import { PayrollCalculator } from "../components/payroll/PayrollCalculator";
 import PayslipPreview from "../components/payroll/PayslipPreview";
 import { updateEmployeeStatuses } from "../components/employees/EmployeeStatusUpdater";
 import PayrollHistoryTab from "../components/payroll/PayrollHistoryTab";
-import ContractAlertBanner from "../components/payroll/ContractAlertBanner";
-import PensionBlockedBanner from "../components/payroll/PensionBlockedBanner";
-import AbsenceReviewBanner from "../components/payroll/AbsenceReviewBanner";
-import MissingClockOutAlert from "../components/payroll/MissingClockOutAlert";
 import ContractAlertModal from "../components/payroll/ContractAlertModal";
-import PayrollPreviewCard from "../components/payroll/PayrollPreviewCard";
+import PayrollPreviewPanel from "../components/payroll/PayrollPreviewPanel";
 import { safePayrollNumber, roundMoney, sanitizePayslip } from "@/lib/payrollUtils";
 import { pickContractForPeriod, describeContract } from "@/lib/contractSelection";
 import { applyContractualBaseSalary } from "@/lib/baseSalaryConcept";
@@ -76,7 +71,7 @@ import {
   buildDisbursementsByEmployee,
   buildDisbursementSummary,
 } from "@/lib/loanDisbursement";
-import { buildLoanConceptsForEmployee } from "@/lib/loanPayrollConcepts";
+import { buildLoanConceptsForEmployee, buildCapitalIncomeConcepts } from "@/lib/loanPayrollConcepts";
 import {
   generatePayrollSummaryPDF,
 } from "@/lib/payrollPdfExport";
@@ -128,6 +123,9 @@ export default function PayrollManagement() {
   // Jornadas con entrada registrada y sin salida, donde sí se descontaron las horas
   // aprobadas de una justificación con afectación "Descuento".
   const [missingClockOutDetails, setMissingClockOutDetails] = useState([]);
+  // Operaciones de préstamo sin concepto asociado o con un concepto incompatible:
+  // se informa el motivo y no se genera ningún concepto (nunca se inventa un código).
+  const [loanConceptIssues, setLoanConceptIssues] = useState([]);
   // Boletas calculadas que esperan la confirmación explícita del usuario.
   const [pendingGeneration, setPendingGeneration] = useState(null);
   const [showContractAlert, setShowContractAlert] = useState(false);
@@ -386,17 +384,28 @@ export default function PayrollManagement() {
   });
   const { data: activeLoans = [] } = activeLoansQuery;
 
-  // Préstamos con datos de desembolso registrados: el capital se incorpora a la
-  // boleta del período en que se desembolsó, con independencia de las cuotas.
+  // Préstamos con entrega de dinero registrada: el capital se incorpora a la boleta
+  // del período en que se desembolsó, con independencia de las cuotas y del medio.
   const loansForDisbursementQuery = useQuery({
     queryKey: ["loansForDisbursement"],
     queryFn: async () => {
       const loans = await withRetry(() => entitiesAPI.Loan.list("-created_date", 1000));
-      return (loans || []).filter(l => !l.is_deleted && l.disbursement_date && l.disbursement_method);
+      return (loans || []).filter(l => !l.is_deleted && l.disbursement_date);
     },
     staleTime: 0,
   });
   const { data: loansForDisbursement = [] } = loansForDisbursementQuery;
+
+  // Catálogo completo de conceptos: los préstamos se asocian a conceptos por ID,
+  // no por nombre ni por código. No se filtra por período ni por asignación.
+  const conceptCatalogQuery = useQuery({
+    queryKey: ["payrollConceptCatalog"],
+    queryFn: async () => {
+      const res = await withRetry(() => entitiesAPI.PayrollConcept.list());
+      return Array.isArray(res) ? res : (res?.items || []);
+    },
+    staleTime: 0,
+  });
 
   // Retenciones de Quinta Categoría aprobadas/aplicadas del ejercicio.
   // Se consultan con datos frescos al calcular la planilla para incorporar el
@@ -424,7 +433,7 @@ export default function PayrollManagement() {
     vacationsQuery.isPending || manualOvertimeQuery.isPending ||
     quintaCategoriaQuery.isPending ||
     loanInstallmentsQuery.isPending ||
-    activeLoansQuery.isPending || loansForDisbursementQuery.isPending;
+    activeLoansQuery.isPending || loansForDisbursementQuery.isPending || conceptCatalogQuery.isPending;
 
   const payrollDataError =
     employeesQuery.isError ||
@@ -435,7 +444,7 @@ export default function PayrollManagement() {
     afpsQuery.isError ||
     payrollConfigQuery.isError ||
     vacationsQuery.isError || manualOvertimeQuery.isError || quintaCategoriaQuery.isError ||
-    loanInstallmentsQuery.isError || activeLoansQuery.isError || loansForDisbursementQuery.isError;
+    loanInstallmentsQuery.isError || activeLoansQuery.isError || loansForDisbursementQuery.isError || conceptCatalogQuery.isError;
 
   const createPayslipsMutation = useMutation({
     mutationFn: async (payslips) => {
@@ -612,6 +621,7 @@ export default function PayrollManagement() {
         ["payrollIncidentTypes"],
         ["allPayslips"],
         medicalIncidentsQueryKey(selectedYear),
+        ["payrollConceptCatalog"],
       ];
       await Promise.all(criticalKeys.map(key => queryClient.refetchQueries({ queryKey: key, exact: true })));
 
@@ -646,6 +656,7 @@ export default function PayrollManagement() {
       const loanInstallments = queryClient.getQueryData(["loanInstallments", selectedMonth, selectedYear]) ?? [];
       const loansForDisbursementData = queryClient.getQueryData(["loansForDisbursement"]) ?? [];
       const activeLoansData = queryClient.getQueryData(["activeLoans"]) ?? [];
+      const conceptCatalogData = queryClient.getQueryData(["payrollConceptCatalog"]) ?? [];
       const holidayRecords = queryClient.getQueryData(["payrollHolidays"]) ?? [];
       const approvedIncidents = queryClient.getQueryData(["payrollApprovedIncidents"]) ?? [];
       const allPayslipsData = queryClient.getQueryData(["allPayslips"]) ?? [];
@@ -654,7 +665,17 @@ export default function PayrollManagement() {
       const affectationMap = buildAffectationMap(queryClient.getQueryData(["payrollIncidentTypes"]) ?? []);
       // Cuotas del período agrupadas por empleado (solo de préstamos activos)
       const loanInstallmentsByEmployee = buildInstallmentsByEmployee(loanInstallments, activeLoansData, payrollType);
-      const loanDisbursementsByEmployee = buildDisbursementsByEmployee({ loans: loansForDisbursementData, payslips: allPayslipsData, month: selectedMonth, year: selectedYear, payrollType });
+      // Entregas de capital del período (independientes de las cuotas). Cada una lleva
+      // el concepto de ingreso resuelto contra el catálogo; si falta la asociación se
+      // informa y no se incorpora nada.
+      const { byEmployee: loanDisbursementsByEmployee, issues: disbursementConceptIssues } = buildDisbursementsByEmployee({
+        loans: loansForDisbursementData,
+        payslips: allPayslipsData,
+        month: selectedMonth,
+        year: selectedYear,
+        payrollType,
+        catalog: conceptCatalogData,
+      });
 
       const payrollNumber = `${payrollType === "Quincenal" ? "Q" : payrollType === "Mensual" ? "M" : payrollType === "SNP" ? "SNP" : "A"}-${selectedYear}-${String(selectedMonth).padStart(2, "0")}`;
 
@@ -768,6 +789,8 @@ export default function PayrollManagement() {
     const missingClockOutRows = [];
     // Descanso médico: avisos de validación (base pendiente, conflictos, límite, CITT).
     const medicalSubsidyWarnings = [];
+    // Operaciones de préstamo sin concepto asociado (entrega, cuota o compra).
+    const loanConceptIssueList = [];
 
     // Helper: contrato APROBADO (estado "Vigente") que corresponde al período.
     //   1. Contrato aprobado que solapa el período (inicio ≤ fin mes, fin ≥ inicio mes o nulo)
@@ -833,6 +856,19 @@ export default function PayrollManagement() {
     const derechohabientesMap = {};
     enrichedEmployees.forEach(emp => {
       derechohabientesMap[emp.id] = allDerechohabientesRaw.filter(d => d.employee_id === emp.id);
+    });
+
+    // Entregas de capital sin concepto asociado: se informa con el trabajador.
+    const employeeLabelFor = (employeeId) => {
+      const found = enrichedEmployees.find(e => e.id === employeeId);
+      return found
+        ? `${found.employee_code || ""} ${found.first_name || ""} ${found.last_name || ""}`.trim()
+        : employeeId;
+    };
+    disbursementConceptIssues.forEach(issue => {
+      loanConceptIssueList.push(
+        `${employeeLabelFor(issue.employee_id)}: ${issue.message} (entrega de S/ ${Number(issue.amount || 0).toFixed(2)})`
+      );
     });
 
     // Re-verificar empleados aún sin salario (ni en Employee ni en contrato)
@@ -1213,18 +1249,20 @@ export default function PayrollManagement() {
         // ese para evitar el doble descuento.
         const empLoanInstallments = loanInstallmentsByEmployee[emp.id] || [];
         if (empLoanInstallments.length > 0) {
-          const hasLoanConcept = conceptsForCalc.some(c =>
-            calculator.shouldApplyConcept(c) && (c.system_logic_type === "loan_installment" ||
-            String(c.calculation_formula || "").trim().toLowerCase() === "loan_installment" ||
-            /pr[eé]stamo/i.test(c.concept_name || ""))
-          );
+          const associatedIds = new Set(empLoanInstallments.flatMap(i => [i.installment_concept_id, i.purchase_concept_id]).filter(Boolean));
+          conceptsForCalc = conceptsForCalc.filter(c => !associatedIds.has(c.id) &&
+            !['prestamo_cuota', 'compra_cuota'].includes(c.concept_function) &&
+            c.system_logic_type !== 'loan_installment' && String(c.calculation_formula || '').trim().toLowerCase() !== 'loan_installment');
           const loanPlan = buildLoanConceptsForEmployee({
             employeeId: emp.id,
             installments: empLoanInstallments,
-            hasConfiguredLoanConcept: hasLoanConcept,
+            catalog: conceptCatalogData,
           });
           loanInstallmentsForCalc = loanPlan.installmentsForCalc;
           conceptsForCalc.push(...loanPlan.concepts);
+          (loanPlan.issues || []).forEach(issue => {
+            loanConceptIssueList.push(`${emp.employee_code || ""} ${emp.first_name} ${emp.last_name}: ${issue}`.trim());
+          });
         }
       }
 
@@ -1249,6 +1287,16 @@ export default function PayrollManagement() {
         conceptsForCalc = applyBonusProration(conceptsForCalc, bonusFactor);
         if (bonusFactor === null) bonusProrationIssues.push(`${emp.employee_code || emp.id} ${emp.first_name} ${emp.last_name}: sin días trabajados ni no trabajados`);
       }
+
+      // ── Capital de préstamo entregado en el período ──
+      // Se incorpora como una línea de INGRESOS con el código y la descripción del
+      // concepto asociado, y participa UNA sola vez en el neto. No se prorratea por
+      // días ni integra bases de aportes, retenciones o beneficios.
+      const empLoanDisbursements = payrollType === "Quincenal" ? [] : (loanDisbursementsByEmployee[emp.id] || []);
+      const capitalConcepts = buildCapitalIncomeConcepts({ employeeId: emp.id, entries: empLoanDisbursements, payrollType });
+      const capitalIds = new Set(empLoanDisbursements.map(i => i.concept_id));
+      conceptsForCalc = conceptsForCalc.filter(c => c.concept_function !== 'prestamo_entrega' && !capitalIds.has(c.id));
+      if (capitalConcepts.length > 0) conceptsForCalc = [...conceptsForCalc, ...capitalConcepts];
 
       // Calcular descuentos por asistencia (solo para planillas NO quincenales).
       // `attendanceForDiscounts` (asistencia del período sin los días cubiertos por
@@ -1511,10 +1559,13 @@ export default function PayrollManagement() {
       );
       // Cuotas de préstamo descontadas en esta boleta
       const loanDeductionAmount = sumLoanDeduction(result.deductions);
-      // Desembolso de préstamo del período: es el capital entregado, no la cuota.
-      // Solo se suma al importe a entregar cuando la modalidad es "Por planilla".
-      const empLoanDisbursements = loanDisbursementsByEmployee[emp.id] || [];
-      const loanDisbursementAmount = roundMoney(empLoanDisbursements.filter(d => d.includes_in_payment).reduce((sum, d) => sum + d.amount, 0));
+      // Capital de préstamo incorporado como ingreso de esta boleta (no es la cuota):
+      // ya está dentro de total_income y net_pay, así que no se suma otra vez.
+      const loanDisbursementAmount = roundMoney(empLoanDisbursements.reduce((sum, d) => sum + d.amount, 0));
+      // Capital ya entregado e imputado a esta boleta: afecta solo el saldo pendiente.
+      const disbursementPaidAmount = roundMoney(
+        empLoanDisbursements.filter(d => d.confirmed).reduce((sum, d) => sum + d.amount, 0)
+      );
       // ── Retención de Quinta Categoría ──
       // La retención vigente del módulo reemplaza al descuento de renta basado en conceptos.
       const quintaResult = applyQuintaRetentionToResult(
@@ -1586,9 +1637,11 @@ export default function PayrollManagement() {
         // importe queda en el desglose (calculation_summary).
         absence_discount: absenceDiscountAmount,
         loan_deduction: loanDeductionAmount,
-        // Capital desembolsado por planilla: se suma una sola vez al importe a
-        // entregar; no entra en total_income, net_pay ni en las bases de aportes.
+        // Capital incorporado a la boleta: ya está dentro de total_income y net_pay.
+        // Se conserva el importe para trazabilidad y NO se vuelve a sumar.
         loan_disbursement: loanDisbursementAmount,
+        disbursement_paid_amount: disbursementPaidAmount,
+        pending_payment_amount: roundMoney(adjustedNetPay - disbursementPaidAmount),
         advance_deduction: advanceDeduction,
         other_deductions: otherDeductionsFromCalc,
         total_deductions: adjustedDeductions,
@@ -1596,7 +1649,13 @@ export default function PayrollManagement() {
         payment_date: `${selectedYear}-${String(selectedMonth).padStart(2,'0')}-${payrollType === "Quincenal" ? "15" : "30"}`,
         status: "Calculada",
         calculation_summary: empLoanDisbursements.length > 0
-          ? { ...result.summary, loan_disbursement: buildDisbursementSummary(empLoanDisbursements) }
+          ? {
+              ...result.summary,
+              loan_disbursement: buildDisbursementSummary(empLoanDisbursements, {
+                includedInNet: true,
+                paidAmount: disbursementPaidAmount,
+              }),
+            }
           : result.summary,
         calculation_log: result.calculationLog,
         has_errors: result.errors.length > 0,
@@ -1622,6 +1681,14 @@ export default function PayrollManagement() {
         toast.warning(`⚠️ Bonos del período sin prorratear por días: ${bonusProrationIssues.slice(0, 3).join(" | ")}`, { duration: 12000 });
       }
       if (medicalSubsidyWarnings.length > 0) toast.warning(`⚠️ Descanso médico: ${medicalSubsidyWarnings.slice(0, 3).join(" | ")}`, { duration: 20000 });
+      if (loanConceptIssueList.length && autoGenerate) throw new Error("Configure los conceptos de préstamos antes de generar.");
+      setLoanConceptIssues(loanConceptIssueList);
+      if (loanConceptIssueList.length > 0) {
+        toast.error(
+          `⚠️ ${loanConceptIssueList.length} operación(es) de préstamo sin concepto asociado: ${loanConceptIssueList.slice(0, 3).join(" | ")}`,
+          { duration: 25000 }
+        );
+      }
       setPreviewData(calculatedPayslips);
       setShowPreview(true);
       setContractAlerts({ noApproved: noApprovedContractWorkers, conflicts: contractConflicts });
@@ -1712,6 +1779,7 @@ export default function PayrollManagement() {
   };
 
   const handleGeneratePayroll = () => {
+    if (loanConceptIssues.length) return toast.error("Configure los conceptos de préstamos y recalcule antes de generar.");
     const payslipsToCreate = previewData.map(p => {
       const { employee_name, employee_code, department, ...rest } = p;
       return rest;
@@ -2047,138 +2115,45 @@ export default function PayrollManagement() {
         {/* ── Contenido principal a ancho completo ── */}
         <div>
             {showPreview ? (
-              <Card className="border-0 shadow-lg">
-                <CardHeader className="border-b">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <CardTitle className="text-xl font-bold">Vista Previa de Planilla</CardTitle>
-                      <p className="text-sm text-slate-600 mt-1">
-                        {payrollType} - {format(new Date(selectedYear, selectedMonth - 1), 'MMMM yyyy', { locale: es })}
-                      </p>
-                      <p className="text-xs text-indigo-600 mt-0.5 font-medium">
-                        📅 Período de cómputo: {previewData[0]?.attendance_period_start ? format(parseDateLima(previewData[0].attendance_period_start), "dd/MM/yyyy", { locale: es }) : "—"} → {previewData[0]?.attendance_period_end ? format(parseDateLima(previewData[0].attendance_period_end), "dd/MM/yyyy", { locale: es }) : "—"}
-                      </p>
-                    </div>
-                    <Button variant="ghost" size="icon" onClick={() => setShowPreview(false)}>
-                      ✕
-                    </Button>
-                  </div>
-                </CardHeader>
-                <CardContent className="p-6">
-                  <ContractAlertBanner
-                    noApproved={contractAlerts.noApproved}
-                    conflicts={contractAlerts.conflicts}
-                  />
-                  <PensionBlockedBanner workers={pensionBlockedWorkers} />
-                  <AbsenceReviewBanner pending={absenceReviewDetails} />
-                  <MissingClockOutAlert rows={missingClockOutDetails} />
-                  <div className="mb-6 flex gap-3 flex-wrap">
-                    <Button
-                      onClick={() => generatePayrollSummaryPDF({
-                        payrollType,
-                        month: selectedMonth,
-                        year: selectedYear,
-                        payslips: previewData,
-                        allEmployees,
-                      })}
-                      variant="outline"
-                      className="flex-1"
-                    >
-                      <Download className="w-4 h-4 mr-2" />
-                      Descargar PDF
-                    </Button>
-                    <Button
-                      onClick={() => exportPayslipsToExcel(previewData, allEmployees, `Planilla_${payrollType}_${selectedMonth}_${selectedYear}`, payrollType)}
-                      variant="outline"
-                      className="flex-1 border-green-300 text-green-700 hover:bg-green-50"
-                    >
-                      <Download className="w-4 h-4 mr-2" />
-                      Exportar Excel
-                    </Button>
-                    <Button
-                      onClick={() => handleOpenPeriodModal('generate')}
-                      className="flex-1 bg-green-600 hover:bg-green-700"
-                      disabled={createPayslipsMutation.isPending || isCalculating}
-                    >
-                      <CheckCircle className="w-4 h-4 mr-2" />
-                      {isCalculating ? "Calculando..." : createPayslipsMutation.isPending ? "Generando..." : "Confirmar y Generar"}
-                    </Button>
-                  </div>
-
-                  <div className="space-y-3 max-h-[600px] overflow-y-auto">
-                    {previewData.map((payslip) => (
-                      <PayrollPreviewCard
-                        key={payslip.employee_id}
-                        payslip={payslip}
-                        emp={allEmployees.find(e => e.id === payslip.employee_id)}
-                        payrollConcepts={payrollConcepts}
-                        additionalConcepts={additionalConcepts}
-                        canViewAmounts={canViewAmounts}
-                        selectedMonth={selectedMonth}
-                        selectedYear={selectedYear}
-                        contractAlert={contractAlerts.noApproved.find(w => w.employee_id === payslip.employee_id)}
-                        showConcepts={showConceptsFor === payslip.employee_id}
-                        onToggleConcepts={() => setShowConceptsFor(showConceptsFor === payslip.employee_id ? null : payslip.employee_id)}
-                        onAddConcept={(concept) => setAdditionalConcepts([...additionalConcepts, concept])}
-                        onRemoveConcept={(idx) => setAdditionalConcepts(additionalConcepts.filter((_, i) => i !== idx))}
-                        onRemoveEmployee={() => handleRemoveEmployee(payslip.employee_id)}
-                        onViewPayslip={() => setPreviewPayslip(payslip)}
-                        onRecalculate={() => calculatePayroll(
-                          previewData[0]?.attendance_period_start,
-                          previewData[0]?.attendance_period_end
-                        )}
-                      />
-                    ))}
-                  </div>
-
-                  {canViewAmounts && (
-                    <div className="mt-6 p-4 bg-indigo-50 border border-indigo-200 rounded-lg">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-slate-900 text-lg">Total General:</span>
-                        <span className="font-bold text-indigo-600 text-2xl">
-                          S/ {previewData.reduce((sum, p) => sum + safeNum(p.net_pay), 0).toFixed(2)}
-                        </span>
-                      </div>
-                      <p className="text-sm text-slate-600 mt-1">
-                        {previewData.length} empleados
-                      </p>
-                    </div>
-                  )}
-
-                  {/* Empleados No Incluidos */}
-                  {getExcludedEmployeesData().length > 0 && (
-                    <div className="mt-6 p-4 bg-amber-50 border border-amber-200 rounded-lg">
-                      <h4 className="font-bold text-amber-900 mb-3 flex items-center gap-2">
-                        <AlertCircle className="w-4 h-4" />
-                        Empleados No Incluidos ({getExcludedEmployeesData().length})
-                      </h4>
-                      <p className="text-xs text-amber-700 mb-3">
-                        Estos empleados no están incluidos en la planilla actual. Puede agregarlos o generar una planilla adicional para ellos.
-                      </p>
-                      <div className="space-y-2 max-h-48 overflow-y-auto">
-                        {getExcludedEmployeesData().map(emp => (
-                          <div key={emp.id} className="flex items-center justify-between bg-white p-2 rounded border border-amber-200">
-                            <div>
-                              <p className="text-sm font-semibold text-slate-900">
-                                {emp.employee_code} - {emp.first_name} {emp.last_name}
-                              </p>
-                              <p className="text-xs text-slate-600">{emp.department_name}</p>
-                            </div>
-                            <Button
-                              size="sm"
-                              onClick={() => handleAddEmployee(emp)}
-                              className="bg-green-600 hover:bg-green-700 text-xs"
-                            >
-                              <Plus className="w-3 h-3 mr-1" />
-                              Agregar
-                            </Button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
+              <PayrollPreviewPanel
+                previewData={previewData}
+                payrollType={payrollType}
+                selectedMonth={selectedMonth}
+                selectedYear={selectedYear}
+                contractAlerts={contractAlerts}
+                pensionBlockedWorkers={pensionBlockedWorkers}
+                absenceReviewDetails={absenceReviewDetails}
+                missingClockOutDetails={missingClockOutDetails}
+                loanConceptIssues={loanConceptIssues}
+                allEmployees={allEmployees}
+                payrollConcepts={payrollConcepts}
+                additionalConcepts={additionalConcepts}
+                canViewAmounts={canViewAmounts}
+                showConceptsFor={showConceptsFor}
+                excludedEmployeesData={getExcludedEmployeesData()}
+                isCalculating={isCalculating}
+                isGenerating={createPayslipsMutation.isPending}
+                onClose={() => setShowPreview(false)}
+                onDownloadPdf={() => generatePayrollSummaryPDF({
+                  payrollType,
+                  month: selectedMonth,
+                  year: selectedYear,
+                  payslips: previewData,
+                  allEmployees,
+                })}
+                onExportExcel={() => exportPayslipsToExcel(previewData, allEmployees, `Planilla_${payrollType}_${selectedMonth}_${selectedYear}`, payrollType)}
+                onGenerate={() => handleOpenPeriodModal('generate')}
+                onAddConcept={(concept) => setAdditionalConcepts([...additionalConcepts, concept])}
+                onRemoveConcept={(idx) => setAdditionalConcepts(additionalConcepts.filter((_, i) => i !== idx))}
+                onRemoveEmployee={handleRemoveEmployee}
+                onAddEmployee={handleAddEmployee}
+                onViewPayslip={(payslip) => setPreviewPayslip(payslip)}
+                onRecalculate={() => calculatePayroll(
+                  previewData[0]?.attendance_period_start,
+                  previewData[0]?.attendance_period_end
+                )}
+                onToggleConcepts={(employeeId) => setShowConceptsFor(showConceptsFor === employeeId ? null : employeeId)}
+              />
             ) : (
               <Tabs defaultValue="current" className="space-y-6">
                 <TabsList>

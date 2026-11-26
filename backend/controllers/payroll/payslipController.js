@@ -85,7 +85,10 @@ export const create = async (req, res) => {
       await validateMedicalPayroll(db, [req.body]);
       await validateOvertimePaymentPolicy(db, [req.body]);
       const created = await db.payslip.create({ data: stripDisbursementAmount(req.body) });
-      await applyLoanDisbursements(db, [{ ...created, loan_disbursement: req.body.loan_disbursement }]);
+      const validated = { ...created, loan_disbursement: req.body.loan_disbursement,
+        disbursement_paid_amount: req.body.disbursement_paid_amount, pending_payment_amount: req.body.pending_payment_amount };
+      await applyLoanDisbursements(db, [validated]);
+      Object.assign(created, validated);
       await applyLoanInstallments(db, [created]);
       return created;
     }, { isolationLevel: "Serializable" });

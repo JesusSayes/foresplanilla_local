@@ -20,6 +20,7 @@ import * as XLSX from "xlsx";
 import { SYSTEM_LOGIC_TYPES } from "../components/payroll/PayrollCalculator";
 import AvailableConceptsColumn from "@/components/payroll/AvailableConceptsColumn";
 import { isPensionConcept } from "@/lib/pensionConcepts";
+import { CONCEPT_FUNCTIONS, validateConceptDeclaration, isEmployerDefinedCode } from "@/lib/payrollConceptCatalog";
 
 const parseSpreadsheetFile = async (file) => {
   const buffer = await file.arrayBuffer();
@@ -215,6 +216,9 @@ export default function PayrollConcepts() {
     concept_name: "",
     concept_code: "",
     description: "",
+    concept_function: "",
+    affects_pension_base: null,
+    is_active: true,
     amount: "",
     is_dynamic: false,
     calculation_formula: "",
@@ -466,11 +470,31 @@ export default function PayrollConcepts() {
     const conceptData = {
       ...formData,
       employee_id: activeTab === "general" ? "general" : selectedEmployee,
+      // El código se guarda como texto: conserva los ceros iniciales.
+      concept_code: String(formData.concept_code || "").trim(),
       amount: (formData.is_dynamic || formData.system_logic_type) ? 0 : parseFloat(formData.amount),
       calculation_formula: formData.system_logic_type ? "" : formData.calculation_formula,
       month: formData.month || selectedMonth,
       year: formData.year || selectedYear,
     };
+
+    // Definición declarada: los códigos 1001–1020 exigen descripción y no pueden
+    // describir dos conceptos distintos dentro del catálogo de la empresa.
+    try {
+      const catalog = await entitiesAPI.PayrollConcept.list();
+      const { errors: declarationErrors } = validateConceptDeclaration(conceptData, catalog, {
+        excludeId: editingConcept?.id || null,
+      });
+      if (declarationErrors.length > 0) {
+        setFormErrors({ declaration: declarationErrors.join(" ") });
+        setIsSaving(false);
+        return;
+      }
+    } catch (error) {
+      setFormErrors({ declaration: "No se pudo validar el catálogo de conceptos. Reintenta en unos segundos." });
+      setIsSaving(false);
+      return;
+    }
 
     // Si es ONP y es concepto general, sincronizar con empleados que tienen ONP
     if (activeTab === "general" && formData.concept_name === "ONP") {
@@ -508,6 +532,9 @@ export default function PayrollConcepts() {
       concept_name: concept.concept_name,
       concept_code: concept.concept_code || "",
       description: concept.description || "",
+      concept_function: concept.concept_function || "",
+      affects_pension_base: concept.affects_pension_base ?? null,
+      is_active: concept.is_active !== false,
       amount: concept.amount?.toString() || "0",
       is_dynamic: concept.is_dynamic || false,
       calculation_formula: concept.calculation_formula || "",
@@ -528,6 +555,9 @@ export default function PayrollConcepts() {
       concept_name: `${concept.concept_name} (Copia)`,
       concept_code: concept.concept_code ? `${concept.concept_code}_COPY` : "",
       description: concept.description || "",
+      concept_function: concept.concept_function || "",
+      affects_pension_base: concept.affects_pension_base ?? null,
+      is_active: concept.is_active !== false,
       amount: concept.amount?.toString() || "0",
       is_dynamic: concept.is_dynamic || false,
       calculation_formula: concept.calculation_formula || "",
@@ -593,6 +623,14 @@ export default function PayrollConcepts() {
           if (systemLogic && !VALID_SYSTEM_LOGIC.includes(systemLogic)) {
             results.errors++;
             results.errorDetails.push(`Documento ${concept.document_number}: system_logic_type "${systemLogic}" inválido. Use uno de: ${VALID_SYSTEM_LOGIC.join(", ")}`);
+            continue;
+          }
+
+          // Códigos 1001–1020: la descripción declarada por el empleador es obligatoria.
+          if (isEmployerDefinedCode(concept.concept_code) &&
+              !String(concept.concept_name || concept.description || "").trim()) {
+            results.errors++;
+            results.errorDetails.push(`Documento ${concept.document_number}: el código ${concept.concept_code} requiere descripción`);
             continue;
           }
 
@@ -683,6 +721,9 @@ export default function PayrollConcepts() {
       concept_name: "",
       concept_code: "",
       description: "",
+      concept_function: "",
+    affects_pension_base: null,
+      is_active: true,
       amount: "",
       is_dynamic: false,
       calculation_formula: "",
@@ -1668,6 +1709,64 @@ export default function PayrollConcepts() {
                     placeholder="Ej: ING001"
                   />
                 </div>
+              </div>
+
+              {isEmployerDefinedCode(formData.concept_code) && (
+                <div className="bg-indigo-50 border border-indigo-200 rounded-lg p-3 text-xs text-indigo-800">
+                  <p className="font-semibold">Código {formData.concept_code} — definición libre del empleador (1001–1020)</p>
+                  <p className="mt-1">
+                    Este rango lo define el empleador, pero la descripción es obligatoria y no puede
+                    contradecir la de otro concepto con el mismo código en el catálogo. El código no
+                    determina por sí mismo la función del concepto ni su afectación de cálculo.
+                  </p>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <Label>Función del concepto</Label>
+                  <Select
+                    value={formData.concept_function || "none"}
+                    onValueChange={(v) => setFormData({ ...formData, concept_function: v === "none" ? "" : v })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Sin definir</SelectItem>
+                      {Object.entries(CONCEPT_FUNCTIONS).map(([key, info]) => (
+                        <SelectItem key={key} value={key}>{info.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Permite asociarlo a operaciones del sistema (entrega de préstamo, cuota, compra).
+                    No cambia su tipo ni su importe.
+                  </p>
+                </div>
+                <div className="flex items-end">
+                  <label className="flex items-center gap-2 text-sm text-slate-700 pb-2">
+                    <input
+                      type="checkbox"
+                      checked={formData.is_active !== false}
+                      onChange={(e) => setFormData({ ...formData, is_active: e.target.checked })}
+                      className="w-4 h-4 rounded"
+                    />
+                    Habilitado para nuevas operaciones
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <Label>Afectación a la base previsional</Label>
+                <Select value={formData.affects_pension_base == null ? "category" : String(formData.affects_pension_base)}
+                  onValueChange={(v) => setFormData({ ...formData, affects_pension_base: v === "category" ? null : v === "true" })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="category">Conservar criterio por categoría</SelectItem>
+                    <SelectItem value="false">Excluir de la base previsional</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
 
               <div>

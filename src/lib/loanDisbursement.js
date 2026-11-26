@@ -1,23 +1,29 @@
-// Desembolso de préstamos en planilla.
+// Entrega de capital de préstamos en planilla.
 //
-// La deuda del trabajador (Loan.amount) es un concepto distinto de la cuota
-// descontada (Payslip.loan_deduction):
-//   - Origen "Desembolso de dinero": PAMA entregó el capital por transferencia,
-//     depósito, cheque o efectivo. La boleta lo informa con su medio, entidad y
-//     referencia; el dinero no se vuelve a pagar en la boleta. La única excepción
-//     es el registro histórico "Por planilla" pendiente de confirmar, que conserva
-//     su regla anterior.
-//   - Origen "Compra de bien o servicio": el trabajador debe un importe por una
-//     compra a la empresa. No hubo entrega de dinero: no existe desembolso y la
-//     boleta solo muestra la cuota descontada.
-//   - "Entregado fuera de planilla" (histórico): la boleta solo informa.
+// El capital entregado es un INGRESO de la boleta del período al que corresponde la
+// entrega: se muestra con el código y la descripción del concepto asociado y
+// participa UNA sola vez en el neto de la boleta. Es distinto de la cuota descontada
+// (Payslip.loan_deduction), que es un descuento.
 //
-// El período se determina por la fecha efectiva del desembolso (no por el inicio
-// de cuotas ni por el rango de asistencia). Un mismo desembolso se incorpora en
-// una sola boleta: la asociación Loan.disbursement_payslip_id lo garantiza,
-// incluso ante regeneraciones o solicitudes concurrentes.
+// Neto de la boleta, pagos ya realizados y saldo pendiente de abono son tres cosas
+// distintas:
+//   - net_pay: neto documental (incluye el capital cuando corresponde).
+//   - disbursement_paid_amount: capital ya entregado e imputado a esa boleta.
+//   - pending_payment_amount: net_pay − entregado = lo que falta abonar.
+// Confirmar una entrega no quita el ingreso ni reduce el neto: solo el saldo.
+//
+// El medio, la entidad, la fecha y la referencia NO determinan si el capital entra
+// en la boleta. Lo determina la entrega registrada en el período y su asociación
+// explícita con el concepto de ingreso del catálogo.
+//
+// "Por planilla" y "Entregado fuera de planilla" son modalidades históricas: no
+// identifican medio ni entidad y no se usan en registros nuevos.
+//
+// Un mismo desembolso se incorpora en una sola boleta: la asociación
+// Loan.disbursement_payslip_id lo garantiza, incluso ante regeneraciones.
 
 import { safePayrollNumber, roundMoney } from "./payrollUtils.js";
+import { resolveConceptForFunction } from "./payrollConceptCatalog.js";
 
 // Modalidades históricas: no identifican medio ni entidad. Se conservan para no
 // reclasificar registros anteriores y no se ofrecen en el formulario nuevo.
@@ -83,7 +89,7 @@ const samePayroll = (payslip, ctx) =>
 // pagada es histórica y conserva su contenido.
 const isReplaceable = (payslip) => Boolean(payslip) && payslip.status === "Calculada";
 
-// Copia del desembolso guardada en la boleta (calculation_summary.loan_disbursement).
+// Copia del capital guardada en la boleta (calculation_summary.loan_disbursement).
 // Compatible con boletas antiguas que solo tienen el importe en loan_disbursement.
 export const payslipDisbursementItems = (payslip) => {
   const stored = payslip?.calculation_summary?.loan_disbursement;
@@ -100,7 +106,10 @@ export const payslipDisbursementItems = (payslip) => {
       medium: "",
       entity: "",
       reference: "",
+      concept_code: "",
+      concept_name: "PRÉSTAMO",
       includes_in_payment: true,
+      included_in_net: false,
       confirmed: false,
     }];
   }
@@ -110,25 +119,42 @@ export const payslipDisbursementItems = (payslip) => {
 const sumItems = (items = []) =>
   roundMoney(items.reduce((sum, item) => sum + Math.abs(safePayrollNumber(item.amount)), 0));
 
-// Capital incorporado al importe que se entrega al trabajador (por planilla).
+// Capital total registrado en la boleta.
+export const payslipCapitalAmount = (payslip) => sumItems(payslipDisbursementItems(payslip));
+
+// Boletas nuevas: el capital ya está dentro de net_pay. Las antiguas lo sumaban
+// aparte, así que se conserva su lectura histórica.
+export const capitalIncludedInNet = (payslip) =>
+  payslip?.calculation_summary?.loan_disbursement?.included_in_net === true;
+
+// Capital que la boleta antigua sumaba al importe a entregar (solo histórico).
 export const payslipDisbursementAmount = (payslip) =>
   sumItems(payslipDisbursementItems(payslip).filter(i => i.includes_in_payment));
 
 // Capital solo informativo (entrega externa o ya confirmada): no se suma al neto.
 export const payslipInformativeDisbursement = (payslip) =>
   sumItems(payslipDisbursementItems(payslip).filter(i => !i.includes_in_payment));
+// Capital ya entregado e imputado a esta boleta.
+export const payslipPaidAmount = (payslip) => {
+  if (!capitalIncludedInNet(payslip)) return 0;
+  return roundMoney(safePayrollNumber(payslip?.calculation_summary?.loan_disbursement?.paid_amount ?? payslip?.disbursement_paid_amount));
+};
 
-// Importe que recibe el trabajador: neto de la boleta + capital desembolsado por
-// planilla. Es el único punto donde el capital se suma, una sola vez.
+// Importe que corresponde entregar por esta boleta: el neto documental. En boletas
+// antiguas se conserva la fórmula anterior (neto + capital por planilla).
 export const payslipTotalToDeliver = (payslip) =>
-  roundMoney(safePayrollNumber(payslip?.net_pay) + payslipDisbursementAmount(payslip));
+  roundMoney(
+    safePayrollNumber(payslip?.net_pay) +
+    (capitalIncludedInNet(payslip) ? 0 : payslipDisbursementAmount(payslip))
+  );
 
-// Una entrega confirmada se informa sin generar un segundo pago. Las boletas
-// ya emitidas conservan su snapshot, aunque después se confirme la entrega.
-export const buildDisbursementEntry = (loan) => {
+// Saldo pendiente de abono: lo que todavía falta entregar.
+export const payslipPendingBalance = (payslip) =>
+  roundMoney(payslipTotalToDeliver(payslip) - payslipPaidAmount(payslip));
+
+export const buildDisbursementEntry = (loan, concept) => {
   const amount = roundMoney(safePayrollNumber(loan?.amount));
   const legacy = isLegacyDisbursement(loan);
-  const confirmed = Boolean(loan?.disbursement_confirmed);
   return {
     loan_id: loan?.id || "",
     loan_amount: amount,
@@ -140,47 +166,59 @@ export const buildDisbursementEntry = (loan) => {
     medium: loan?.disbursement_medium || "",
     entity: loan?.disbursement_entity || "",
     reference: loan?.disbursement_reference || "",
-    // Solo el registro histórico "Por planilla" pendiente de confirmar se sumaba al
-    // importe a entregar. Con medio de desembolso el dinero sale por banco, cheque
-    // o caja: la boleta lo informa y nunca lo vuelve a pagar.
-    includes_in_payment: legacy && loan.disbursement_method === DISBURSEMENT_METHOD_PAYROLL && !confirmed,
-    confirmed,
+    // Copia de identificación del concepto utilizado (no se relee del catálogo).
+    concept_id: concept?.id || "",
+    concept_code: concept?.concept_code || "",
+    concept_name: concept?.concept_name || "",
+    includes_in_payment: concept ? true : legacy && loan.disbursement_method === DISBURSEMENT_METHOD_PAYROLL && !loan.disbursement_confirmed,
+    included_in_net: Boolean(concept),
+    confirmed: Boolean(loan?.disbursement_confirmed),
   };
 };
 
-// Etiqueta del efecto en el pago, compartida por la vista previa, la impresión,
+// Etiqueta del estado de entrega, compartida por la vista previa, la impresión,
 // el PDF y el Excel.
 export const disbursementEffectLabel = (item) => {
-  if (item?.includes_in_payment) return "Se suma al total a entregar";
-  if (item?.confirmed) return "Entrega registrada — informativo";
-  return "Informativo: no se suma al neto";
+  if (item?.included_in_net === false || item?.includes_in_payment === false) {
+    return "Informativo: no integra el neto";
+  }
+  if (item?.confirmed) return "Entrega registrada — ya entregada";
+  return "Incluido en el neto — pendiente de entrega";
 };
 
-// Resumen que se guarda en la boleta: préstamo, fecha, modalidad y monto.
-export const buildDisbursementSummary = (items = []) => {
+// Resumen que se guarda en la boleta: préstamo, concepto, fecha, medio y monto.
+export const buildDisbursementSummary = (items = [], { includedInNet = false, paidAmount = 0 } = {}) => {
   if (!Array.isArray(items) || items.length === 0) return null;
-  const inPayment = items.filter(i => i.includes_in_payment);
-  // Se conserva la modalidad original registrada en el préstamo: un desembolso
-  // confirmado "Por planilla" no se reclasifica como entregado fuera de planilla.
   const methods = [...new Set(items.map(i => i.method).filter(Boolean))];
   return {
     date: items[0].date || "",
     method: methods.length === 1 ? methods[0] : "",
-    amount: sumItems(inPayment),
-    informative_amount: sumItems(items.filter(i => !i.includes_in_payment)),
-    includes_in_payment: inPayment.length > 0,
+    amount: includedInNet ? sumItems(items) : sumItems(items.filter(i => i.includes_in_payment)),
+    paid_amount: roundMoney(paidAmount),
+    included_in_net: includedInNet,
+    includes_in_payment: includedInNet,
+    informative_amount: includedInNet ? 0 : sumItems(items.filter(i => !i.includes_in_payment)),
     items,
   };
 };
 
-// Desembolsos que corresponden al período calculado y todavía no están incorporados
-// en otra boleta. Devuelve { [employee_id]: [desembolso] }.
-export const buildDisbursementsByEmployee = ({ loans = [], payslips = [], month, year, payrollType }) => {
+// Entregas que corresponden al período calculado y todavía no están incorporadas en
+// otra boleta. Devuelve { byEmployee: { [employee_id]: [entrega] }, issues: [] }.
+// Cada entrega lleva el concepto de ingreso resuelto contra el catálogo; si falta
+// la asociación, se informa y no se incorpora nada (no se inventa un código).
+export const buildDisbursementsByEmployee = ({
+  loans = [],
+  payslips = [],
+  month,
+  year,
+  payrollType,
+  catalog = [],
+}) => {
   const byEmployee = {};
-  if (payrollType !== "Mensual") return byEmployee;
+  const issues = [];
+  if (payrollType !== "Mensual") return { byEmployee, issues };
   (loans || []).forEach(loan => {
     if (!loan || loan.is_deleted || loan.status === "Cancelado" || !hasDisbursementData(loan)) return;
-    if ((loan.disbursement_medium || loan.disbursement_method === DISBURSEMENT_METHOD_OUTSIDE) && !loan.disbursement_confirmed) return;
     const period = disbursementPeriod(loan.disbursement_date);
     if (!period || period.month !== month || period.year !== year) return;
 
@@ -192,17 +230,28 @@ export const buildDisbursementsByEmployee = ({ loans = [], payslips = [], month,
       if (!owner || !isReplaceable(owner) || !samePayroll(owner, ctx)) return;
     }
 
-    // Respaldo: si otra boleta ya contiene este desembolso, no repetirlo.
+    // Respaldo: si otra boleta ya contiene este capital, no repetirlo.
     const alreadyInOtherPayslip = (payslips || []).some(p => {
       if (samePayroll(p, ctx) && isReplaceable(p)) return false;
       return payslipDisbursementItems(p).some(i => i.loan_id === loan.id);
     });
     if (alreadyInOtherPayslip) return;
 
+    const { concept, error } = resolveConceptForFunction(catalog, loan.disbursement_concept_id, "prestamo_entrega");
+    if (error) {
+      issues.push({
+        loan_id: loan.id,
+        employee_id: loan.employee_id,
+        amount: roundMoney(safePayrollNumber(loan.amount)),
+        message: error,
+      });
+      return;
+    }
+
     if (!byEmployee[loan.employee_id]) byEmployee[loan.employee_id] = [];
-    byEmployee[loan.employee_id].push(buildDisbursementEntry(loan));
+    byEmployee[loan.employee_id].push(buildDisbursementEntry(loan, concept));
   });
-  return byEmployee;
+  return { byEmployee, issues };
 };
 
 // La asociación y liberación se realizan en la transacción del servidor que guarda o elimina la boleta.

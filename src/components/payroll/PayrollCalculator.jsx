@@ -250,7 +250,10 @@ export class PayrollCalculator {
           // los totales de la boleta (montos fijos y aportes AFP/ONP): el llamador
           // acumula la magnitud de los descuentos y luego la resta de los ingresos.
           // Un valor negativo aumentaría el neto a pagar en lugar de reducirlo.
-          const installments = context.loan_installments || [];
+          // Cada concepto de cuota consume únicamente sus propias cuotas (puede haber
+          // más de un concepto de descuento configurado en el catálogo). Sin cuotas
+          // propias se conserva el comportamiento anterior.
+          const installments = concept.loan_installments || context.loan_installments || [];
           result = installments.reduce((sum, i) => sum + (parseFloat(i.amount) || 0), 0);
           detail = `${installments.length} cuota(s) de préstamo`;
           break;
@@ -774,6 +777,7 @@ export class PayrollCalculator {
    * Determina si un concepto debe aplicarse según periodicidad y fechas
    */
   shouldApplyConcept(concept) {
+    if (concept.is_active === false) return false;
     // REGLA ESPECIAL: En planillas quincenales NO aplicar descuentos
     if (this.payrollType === "Quincenal" && concept.concept_type === "Descuento") {
       return false;
@@ -825,7 +829,8 @@ export class PayrollCalculator {
     const mapItem = (c) => ({
       name: c.concept_name,
       concept_code: c.concept_code || "",
-      concept_id: c.id || null,
+      concept_id: c.concept_id || c.id || null,
+      concept_function: c.concept_function || null,
       amount: c.calculated_amount,
       method: c.calculation_method,
       formula: c.is_dynamic && !c.system_logic_type ? c.calculation_formula : null,

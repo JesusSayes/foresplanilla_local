@@ -1,4 +1,5 @@
-import { enrichLoans, splitLoanDisbursement, validateLoanDisbursement, saveLoanDisbursement } from '../../services/loanDisbursement.js';
+import { associationFields, validateAssociations } from "../../services/loanConceptMetadata.js";
+import { enrichLoans, splitLoanDisbursement, validateLoanDisbursement, saveLoanDisbursement, syncConfirmedDisbursement } from '../../services/loanDisbursement.js';
 import { prepareLoanData, serializeLoanData } from "../../utils/loanData.js";
 import prisma from "../../config/prisma.js";
 import { canAccessEmployee, employeeScopeWhere } from "../../middleware/authorization.js";
@@ -44,6 +45,7 @@ export const create = async (req, res) => {
     const { data, patch } = splitLoanDisbursement(req.body);
     validateLoanDisbursement(null, data, patch, true);
     const item = await prisma.$transaction(async db => {
+      await validateAssociations(db, patch);
       const created = await db.loan.create({ data: prepareLoanData(data, true) });
       await saveLoanDisbursement(db, created.id, patch);
       return created;
@@ -83,7 +85,9 @@ export const update = async (req, res) => {
       if ((scheduleChanged || data.is_deleted) && await db.loaninstallment.count({ where: { loan_id: current.id, status: 'Aplicado' } })) {
         throw Object.assign(new Error('El préstamo tiene cuotas aplicadas: no puede cambiar su cronograma ni eliminarse.'), { status: 409 });
       }
+      await validateAssociations(db, Object.fromEntries(associationFields.filter(key => Object.hasOwn(patch, key) && patch[key] !== locked[key]).map(key => [key, patch[key]])));
       await saveLoanDisbursement(db, current.id, patch);
+      await syncConfirmedDisbursement(db, locked, patch);
       const updated = await db.loan.update({ where: { id: req.params.id }, data });
       if (data.is_deleted === true) {
         await db.loaninstallment.updateMany({ where: { loan_id: current.id, status: 'Pendiente' }, data: { status: 'Omitido' } });

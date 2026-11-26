@@ -124,7 +124,7 @@
     "disbursement_confirmed": {
       "type": "boolean",
       "default": false,
-      "description": "Confirmaci\u00f3n efectiva de la entrega del dinero, registrada manualmente. Calcular o generar una boleta no la marca. No aplica a deudas sin entrega de dinero."
+      "description": "Confirmaci\u00f3n efectiva de la entrega del dinero, registrada manualmente. Calcular o generar una boleta no la marca. No aplica a deudas sin entrega de dinero. No quita el ingreso de la boleta ni reduce su neto: afecta el saldo pendiente de abono."
     },
     "disbursement_confirmed_date": {
       "type": "string",
@@ -133,12 +133,24 @@
     },
     "disbursement_payslip_id": {
       "type": "string",
-      "description": "ID de la boleta que incorpor\u00f3 el desembolso. Asociaci\u00f3n persistente para controlar duplicados y dar trazabilidad; se libera solo al eliminar esa boleta calculada y nunca revierte la confirmaci\u00f3n de la entrega."
+      "description": "ID de la boleta que incorpor\u00f3 el capital. Asociaci\u00f3n persistente para controlar duplicados y dar trazabilidad; se libera solo al eliminar esa boleta calculada y nunca revierte la confirmaci\u00f3n de la entrega."
     },
     "disbursement_applied_at": {
       "type": "string",
       "format": "date-time",
-      "description": "Fecha y hora en que el desembolso qued\u00f3 asociado a una boleta."
+      "description": "Fecha y hora en que el capital qued\u00f3 asociado a una boleta."
+    },
+    "disbursement_concept_id": {
+      "type": "string",
+      "description": "ID del concepto del cat\u00e1logo (PayrollConcept) que identifica el ingreso por la entrega del capital en la boleta. Se hereda del tipo de pr\u00e9stamo y puede ajustarse por pr\u00e9stamo. No se usa ning\u00fan c\u00f3digo escrito en el sistema."
+    },
+    "installment_concept_id": {
+      "type": "string",
+      "description": "ID del concepto del cat\u00e1logo que identifica el descuento de las cuotas. Se hereda del tipo de pr\u00e9stamo."
+    },
+    "purchase_concept_id": {
+      "type": "string",
+      "description": "ID del concepto del cat\u00e1logo que identifica el descuento de una deuda sin entrega de dinero (compra de bien o servicio). Es independiente del concepto de cuota de pr\u00e9stamo."
     },
     "is_deleted": {
       "type": "boolean",
