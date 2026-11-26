@@ -1035,6 +1035,12 @@ model loan {
   disbursement_confirmed_date DateTime? @db.Date
   disbursement_payslip_id     String?   @db.VarChar(255)
   disbursement_applied_at     DateTime? @db.Timestamptz(6)
+  debt_origin                 String?
+  debt_concept                String?
+  supporting_document         String?
+  disbursement_medium         String?
+  disbursement_entity         String?
+  disbursement_reference      String?
 }
 
 model loaninstallment {
