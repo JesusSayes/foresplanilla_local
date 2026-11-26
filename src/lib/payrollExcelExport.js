@@ -6,7 +6,7 @@ import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { toast } from "sonner";
 import { safePayrollNumber, roundMoney } from "@/lib/payrollUtils";
-import { payslipDisbursementAmount, payslipInformativeDisbursement, payslipDisbursementItems } from "@/lib/loanDisbursement";
+import { payslipDisbursementAmount, payslipInformativeDisbursement, payslipDisbursementItems, disbursementMeansLabel } from "@/lib/loanDisbursement";
 import {
   getCostFromSummary,
   computeDedupedTotalIncome,
@@ -92,8 +92,8 @@ export const exportPayslipsToExcel = (payslipsData, allEmployees = [], filename,
       "Desc. Adelanto": safeNum(p.advance_deduction),
       "Desc. Préstamo": safeNum(p.loan_deduction),
       "Desembolso Préstamo": desembolsoPlanilla,
-      "Préstamo ya Entregado (Informativo)": roundMoney(payslipInformativeDisbursement(p)),
-      "Detalle Desembolsos": payslipDisbursementItems(p).map(i => `${i.date} | ${i.method} | S/ ${safeNum(i.amount).toFixed(2)}`).join("; "),
+      "Entrega de Préstamo (Informativo)": roundMoney(payslipInformativeDisbursement(p)),
+      "Detalle Desembolsos": payslipDisbursementItems(p).map(i => `${i.date} | ${disbursementMeansLabel(i)} | ${i.reference || ""} | S/ ${safeNum(i.amount).toFixed(2)}`).join("; "),
       "Otros Descuentos": safeNum(p.other_deductions),
       "Total Descuentos": safeNum(p.total_deductions),
       "Neto a Pagar": netoPagar,

@@ -5,7 +5,7 @@ import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { toast } from "sonner";
 import { safePayrollNumber } from "@/lib/payrollUtils";
-import { payslipDisbursementAmount, payslipInformativeDisbursement, payslipDisbursementItems } from "@/lib/loanDisbursement";
+import { payslipDisbursementAmount, payslipInformativeDisbursement, payslipDisbursementItems, disbursementMeansLabel } from "@/lib/loanDisbursement";
 
 // Resumen general de la planilla: una línea por trabajador con su neto a pagar.
 export const generatePayrollSummaryPDF = ({ payrollType, month, year, payslips = [], allEmployees = [] }) => {
@@ -156,12 +156,12 @@ export const generatePayslipPDF = async (payslip, employee) => {
     yPos += desembolsoPlanilla > 0 ? 10 : 7;
     doc.setFontSize(10);
     doc.setFont(undefined, 'normal');
-    doc.text("Préstamo ya entregado — informativo:", 14, yPos);
+    doc.text("Entrega de préstamo — informativo:", 14, yPos);
     doc.text(`S/ ${desembolsoInformativo.toFixed(2)}`, 160, yPos, { align: "right" });
   }
 
   for (const item of payslipDisbursementItems(payslip)) {
-    const lines = doc.splitTextToSize(`${item.date || ""} | ${item.method}: S/ ${safePayrollNumber(item.amount).toFixed(2)}${item.includes_in_payment ? "" : " (informativo; no suma al pago)"}`, 180);
+    const lines = doc.splitTextToSize(`${item.date || ""} | ${disbursementMeansLabel(item)} | ${item.reference || ""}: S/ ${safePayrollNumber(item.amount).toFixed(2)}${item.includes_in_payment ? "" : " (informativo; no suma al pago)"}`, 180);
     if (yPos + 8 + lines.length * 5 > doc.internal.pageSize.getHeight() - 15) {
       doc.addPage(); yPos = 15;
     }

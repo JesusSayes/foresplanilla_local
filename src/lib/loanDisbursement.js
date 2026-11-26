@@ -1,29 +1,68 @@
 // Desembolso de préstamos en planilla.
 //
-// El capital del préstamo (Loan.amount) es un concepto distinto de la cuota
+// La deuda del trabajador (Loan.amount) es un concepto distinto de la cuota
 // descontada (Payslip.loan_deduction):
-//   - "Por planilla": el capital se entrega junto con la boleta del período y se
-//     suma una sola vez al importe que recibe el trabajador (Payslip.loan_disbursement).
-//     No es remuneración: no entra en total_income ni en las bases de aportes,
-//     retenciones o beneficios.
-//   - "Entregado fuera de planilla": la boleta solo informa el desembolso; no se
-//     suma al neto.
+//   - Origen "Desembolso de dinero": PAMA entregó el capital por transferencia,
+//     depósito, cheque o efectivo. La boleta lo informa con su medio, entidad y
+//     referencia; el dinero no se vuelve a pagar en la boleta. La única excepción
+//     es el registro histórico "Por planilla" pendiente de confirmar, que conserva
+//     su regla anterior.
+//   - Origen "Compra de bien o servicio": el trabajador debe un importe por una
+//     compra a la empresa. No hubo entrega de dinero: no existe desembolso y la
+//     boleta solo muestra la cuota descontada.
+//   - "Entregado fuera de planilla" (histórico): la boleta solo informa.
 //
-// El período se determina por la fecha de desembolso (no por el inicio de cuotas
-// ni por el rango de asistencia). Un mismo préstamo se incorpora en una sola
-// boleta: la asociación Loan.disbursement_payslip_id lo garantiza, incluso ante
-// regeneraciones o solicitudes concurrentes.
+// El período se determina por la fecha efectiva del desembolso (no por el inicio
+// de cuotas ni por el rango de asistencia). Un mismo desembolso se incorpora en
+// una sola boleta: la asociación Loan.disbursement_payslip_id lo garantiza,
+// incluso ante regeneraciones o solicitudes concurrentes.
 
 import { safePayrollNumber, roundMoney } from "./payrollUtils.js";
 
+// Modalidades históricas: no identifican medio ni entidad. Se conservan para no
+// reclasificar registros anteriores y no se ofrecen en el formulario nuevo.
 export const DISBURSEMENT_METHOD_PAYROLL = "Por planilla";
 export const DISBURSEMENT_METHOD_OUTSIDE = "Entregado fuera de planilla";
 export const DISBURSEMENT_METHODS = [DISBURSEMENT_METHOD_PAYROLL, DISBURSEMENT_METHOD_OUTSIDE];
 
-// Un préstamo tiene datos de desembolso cuando se registraron fecha y modalidad.
-// Los préstamos históricos se dejan vacíos a propósito: no se completan solos.
-export const hasDisbursementData = (loan) =>
-  Boolean(loan && loan.disbursement_date && DISBURSEMENT_METHODS.includes(loan.disbursement_method));
+// Origen de la deuda: solo el desembolso de dinero implica una entrega efectiva.
+export const DEBT_ORIGIN_DISBURSEMENT = "Desembolso de dinero";
+export const DEBT_ORIGIN_PURCHASE = "Compra de bien o servicio";
+export const DEBT_ORIGINS = [DEBT_ORIGIN_DISBURSEMENT, DEBT_ORIGIN_PURCHASE];
+
+// Medios por los que se entrega el dinero. Sin valor por defecto: caja chica no
+// es una modalidad habitual en PAMA.
+export const DISBURSEMENT_MEDIUMS = ["Transferencia", "Depósito", "Cheque", "Efectivo / Caja chica"];
+export const CASH_MEDIUM = "Efectivo / Caja chica";
+
+// Deuda por compra de bien o servicio: no salió dinero de PAMA ni se entregó
+// efectivo al trabajador, así que no corresponde registrar desembolso.
+export const isDebtWithoutDelivery = (loan) =>
+  Boolean(loan) && loan.debt_origin === DEBT_ORIGIN_PURCHASE;
+
+// Registro anterior que solo tiene la modalidad histórica (sin medio).
+export const isLegacyDisbursement = (loan) =>
+  Boolean(loan && loan.disbursement_method && !loan.disbursement_medium);
+
+// Un préstamo tiene datos de desembolso cuando se registraron fecha efectiva y
+// medio (o, en registros históricos, la modalidad). Las deudas sin entrega de
+// dinero no tienen desembolso. Los préstamos históricos incompletos se dejan
+// vacíos a propósito: no se completan solos.
+export const hasDisbursementData = (loan) => {
+  if (!loan || isDebtWithoutDelivery(loan)) return false;
+  return Boolean(loan.disbursement_date && (DISBURSEMENT_MEDIUMS.includes(loan.disbursement_medium) || DISBURSEMENT_METHODS.includes(loan.disbursement_method)));
+};
+
+// Entrega de dinero todavía sin registrar (distinta de "no aplica").
+export const hasPendingDisbursement = (loan) =>
+  Boolean(loan) && !isDebtWithoutDelivery(loan) && !hasDisbursementData(loan);
+
+// Medio y entidad en una sola línea para la boleta y las tarjetas.
+export const disbursementMeansLabel = (item) => {
+  if (!item) return "";
+  const means = item.medium || item.method || "";
+  return [means, item.entity || ""].filter(Boolean).join(" · ");
+};
 
 // Mes y año del desembolso, leídos de la fecha como calendario estricto
 // (YYYY-MM-DD) para no desplazar el período por zona horaria.
@@ -58,6 +97,9 @@ export const payslipDisbursementItems = (payslip) => {
       amount,
       date: "",
       method: DISBURSEMENT_METHOD_PAYROLL,
+      medium: "",
+      entity: "",
+      reference: "",
       includes_in_payment: true,
       confirmed: false,
     }];
@@ -85,28 +127,32 @@ export const payslipTotalToDeliver = (payslip) =>
 // ya emitidas conservan su snapshot, aunque después se confirme la entrega.
 export const buildDisbursementEntry = (loan) => {
   const amount = roundMoney(safePayrollNumber(loan?.amount));
-  const method = loan?.disbursement_method || "";
+  const legacy = isLegacyDisbursement(loan);
   const confirmed = Boolean(loan?.disbursement_confirmed);
   return {
     loan_id: loan?.id || "",
     loan_amount: amount,
     amount,
     date: loan?.disbursement_date || "",
-    method,
-    // Solo se suma al pago cuando la entrega es por planilla y todavía no está
-    // confirmada. Una entrega ya confirmada se informa en la boleta: el capital
-    // no se vuelve a pagar, pero tampoco desaparece de la boleta del período.
-    includes_in_payment: method === DISBURSEMENT_METHOD_PAYROLL && !confirmed,
+    // La modalidad histórica se conserva solo en registros anteriores; los nuevos
+    // identifican el medio y la entidad por los que salió el dinero.
+    method: legacy ? loan.disbursement_method : "",
+    medium: loan?.disbursement_medium || "",
+    entity: loan?.disbursement_entity || "",
+    reference: loan?.disbursement_reference || "",
+    // Solo el registro histórico "Por planilla" pendiente de confirmar se sumaba al
+    // importe a entregar. Con medio de desembolso el dinero sale por banco, cheque
+    // o caja: la boleta lo informa y nunca lo vuelve a pagar.
+    includes_in_payment: legacy && loan.disbursement_method === DISBURSEMENT_METHOD_PAYROLL && !confirmed,
     confirmed,
   };
 };
 
 // Etiqueta del efecto en el pago, compartida por la vista previa, la impresión,
-// el PDF y el Excel. Un préstamo confirmado conserva su modalidad original y se
-// informa como ya entregado, aunque esa modalidad sea "Por planilla".
+// el PDF y el Excel.
 export const disbursementEffectLabel = (item) => {
   if (item?.includes_in_payment) return "Se suma al total a entregar";
-  if (item?.confirmed || item?.method === DISBURSEMENT_METHOD_PAYROLL) return "Préstamo ya entregado — informativo";
+  if (item?.confirmed) return "Entrega registrada — informativo";
   return "Informativo: no se suma al neto";
 };
 
@@ -134,7 +180,7 @@ export const buildDisbursementsByEmployee = ({ loans = [], payslips = [], month,
   if (payrollType !== "Mensual") return byEmployee;
   (loans || []).forEach(loan => {
     if (!loan || loan.is_deleted || loan.status === "Cancelado" || !hasDisbursementData(loan)) return;
-    if (loan.disbursement_method === DISBURSEMENT_METHOD_OUTSIDE && !loan.disbursement_confirmed) return;
+    if ((loan.disbursement_medium || loan.disbursement_method === DISBURSEMENT_METHOD_OUTSIDE) && !loan.disbursement_confirmed) return;
     const period = disbursementPeriod(loan.disbursement_date);
     if (!period || period.month !== month || period.year !== year) return;
 

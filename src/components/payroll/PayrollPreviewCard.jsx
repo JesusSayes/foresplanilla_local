@@ -163,7 +163,7 @@ export default function PayrollPreviewCard({
 
       {payslipInformativeDisbursement(payslip) > 0 && (
         <div className="mt-3 p-2 bg-slate-50 border border-slate-200 rounded text-sm text-slate-700">
-          Préstamo ya entregado — informativo: S/ {payslipInformativeDisbursement(payslip).toFixed(2)}
+          Entrega de préstamo — informativo: S/ {payslipInformativeDisbursement(payslip).toFixed(2)}
           {" "}(no se suma al importe a entregar)
         </div>
       )}

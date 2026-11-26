@@ -7,9 +7,11 @@ import { Printer, Copy, AlertTriangle, ExternalLink } from "lucide-react";
 import { entitiesAPI } from "@/api/entitiesClient";
 import { getPublicAssetUrl } from "@/api/apiConfig";
 import { Link } from "react-router-dom";
-import { payslipDisbursementItems, payslipDisbursementAmount, disbursementEffectLabel } from "@/lib/loanDisbursement";
+import { payslipDisbursementItems, payslipDisbursementAmount, disbursementEffectLabel, disbursementMeansLabel } from "@/lib/loanDisbursement";
+import { LOAN_CONCEPT_CODE, LOAN_CONCEPT_NAME, LOAN_DISBURSEMENT_CODE, PURCHASE_DEBT_CONCEPT_NAME } from "@/lib/loanPayroll";
 import PayslipDisbursementBlock from "@/components/payroll/PayslipDisbursementBlock";
 
+const escapeHtml = value => String(value || "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 const fmt = (val) => safePayrollNumber(val).toFixed(2);
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -78,7 +80,7 @@ function buildConceptRows(payslip, conceptsMap = []) {
     // ── Descuentos desde el motor ────────────────────────────────────────
     (summary.breakdown.deductions?.items || []).forEach(item => {
       const amt = safePayrollNumber(item.amount);
-      const code = item.concept_code || lookupCode(item.name, conceptsMap).code;
+      const code = item.concept_code || lookupCode(item.name, conceptsMap).code || (item.name === LOAN_CONCEPT_NAME ? LOAN_CONCEPT_CODE : "");
       const conceptId = item.concept_id || lookupCode(item.name, conceptsMap).conceptId;
       const isAportTrab = item.is_worker_contribution;
       if (isAportTrab) {
@@ -127,10 +129,12 @@ function buildConceptRows(payslip, conceptsMap = []) {
     // ── Préstamos (campo del payslip, no viene en el breakdown) ──
     const loanAmt = safePayrollNumber(payslip.loan_deduction);
     if (loanAmt > 0) {
-      const alreadyIncluded = descuentos.some(d => d.label.toLowerCase().includes("préstamo") || d.label.toLowerCase().includes("prestamo"));
+      const alreadyIncluded = descuentos.some(d => d.label.toLowerCase().includes("préstamo") || d.label.toLowerCase().includes("prestamo") || d.label === PURCHASE_DEBT_CONCEPT_NAME);
       if (!alreadyIncluded) {
-        const { code, conceptId } = lookupCode("Préstamos", conceptsMap);
-        descuentos.push({ code, label: "PRÉSTAMOS", amount: loanAmt, conceptId, missingCode: !code });
+        // Código 0706 (descuento por préstamos) aunque no exista un concepto
+        // configurado con ese nombre: la boleta debe identificar el descuento.
+        const { code, conceptId } = lookupCode(LOAN_CONCEPT_NAME, conceptsMap);
+        descuentos.push({ code: code || LOAN_CONCEPT_CODE, label: "CUOTA DE PRÉSTAMO", amount: loanAmt, conceptId, missingCode: false });
       }
     }
 
@@ -174,7 +178,7 @@ function buildConceptRows(payslip, conceptsMap = []) {
   if (descuentos.length === 0 && aportTrab.length === 0) {
     const fixedDesc = [
       { field: "advance_deduction",  label: "ADELANTO / PLANILLA QUINCENAL",       lookupName: "Adelanto Quincenal",              worker: false },
-      { field: "loan_deduction",     label: "PRÉSTAMOS",                            lookupName: "Préstamos",                        worker: false },
+      { field: "loan_deduction",     label: "CUOTA DE PRÉSTAMO",                    lookupName: LOAN_CONCEPT_NAME,                  worker: false },
       { field: "tardiness_discount", label: "DESC. POR TARDANZAS",                  lookupName: "Descuento por Tardanzas",          worker: false },
       { field: "early_departure_discount", label: "DESC. POR SALIDA ANTICIPADA", lookupName: "Descuento por Salida Anticipada", worker: false },
       { field: "absence_discount",   label: "DESC. POR INASISTENCIAS",              lookupName: "Descuento por Inasistencias",      worker: false },
@@ -187,7 +191,9 @@ function buildConceptRows(payslip, conceptsMap = []) {
       const amt = safePayrollNumber(payslip[field]);
       if (amt === 0) return;
       const { code, conceptId } = lookupCode(lookupName, conceptsMap);
-      (worker ? aportTrab : descuentos).push({ code, label, amount: amt, conceptId, missingCode: !code });
+      // El descuento por préstamo conserva su código PLAME (0706).
+      const finalCode = code || (field === "loan_deduction" ? LOAN_CONCEPT_CODE : "");
+      (worker ? aportTrab : descuentos).push({ code: finalCode, label, amount: amt, conceptId, missingCode: !finalCode });
     });
   }
 
@@ -313,12 +319,12 @@ export function buildBoletaInner({ payslip, employee, company, afpName = "", con
   const disbursementInPayment = payslipDisbursementAmount(payslip);
   const disbursementHTML = disbursementItems.length > 0 ? `
     <table class="tbl">
-      <thead><tr><td colspan="5" style="padding:1px 0 3px; font-weight:700; font-size:7.5pt;">Desembolso de Préstamo</td></tr></thead>
-      <thead><tr><th class="c-code">Fecha</th><th class="c-lbl" colspan="2">Modalidad</th><th class="c-ing">Capital S/.</th><th class="c-net">Efecto</th></tr></thead>
+      <thead><tr><td colspan="5" style="padding:1px 0 3px; font-weight:700; font-size:7.5pt;">Entrega de Préstamo (capital)</td></tr></thead>
+      <thead><tr><th class="c-code">Código</th><th class="c-lbl" colspan="2">Concepto / medio</th><th class="c-ing">Capital S/.</th><th class="c-net">Efecto</th></tr></thead>
       <tbody>
         ${disbursementItems.map(item => `<tr>
-          <td class="c-code">${item.date ? safeDateFmt(item.date, "dd/MM/yyyy") : "—"}</td>
-          <td colspan="2" class="c-lbl">${String(item.method || "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]))}</td>
+          <td class="c-code">${LOAN_DISBURSEMENT_CODE}</td>
+          <td colspan="2" class="c-lbl">PRÉSTAMO · ${escapeHtml(disbursementMeansLabel(item)) || "—"}${item.reference ? ` · Ref. ${escapeHtml(item.reference)}` : ""} · ${item.date ? safeDateFmt(item.date, "dd/MM/yyyy") : "—"}</td>
           <td class="c-ing">S/ ${fmt(Math.abs(safePayrollNumber(item.amount)))}</td>
           <td class="c-net" style="font-size:6.5pt;">${disbursementEffectLabel(item)}</td>
         </tr>`).join("")}

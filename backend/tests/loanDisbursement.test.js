@@ -235,3 +235,38 @@ test('capital de 3000 confirmado en octubre se informa sin pagar de nuevo ni ant
   assert.equal(payslipTotalToDeliver(p), 1024.24);
   assert.deepEqual(buildDisbursementsByEmployee({ ...args, month: 11 }), {});
 });
+
+
+test('compras sin entrega: valida sustento, separa campos de Prisma y no genera ingreso', async () => {
+  const purchase = { ...loan, debt_origin: 'Compra de bien o servicio', debt_concept: 'Puerta',
+    supporting_document: 'B002-128', disbursement_date: null, disbursement_method: null };
+  const { disbursement_payslip_id, ...input } = purchase;
+  const { data, patch } = splitLoanDisbursement(input);
+  // Las asociaciones internas no se reciben del cliente.
+  assert.equal(data.debt_origin, undefined);
+  validateLoanDisbursement(null, data, patch, true);
+  assert.deepEqual(buildDisbursementsByEmployee({ loans: [purchase], month: 11, year: 2026, payrollType: 'Mensual' }), {});
+  assert.throws(() => validateLoanDisbursement(purchase, {}, { supporting_document: '' }), { status: 409 });
+  assert.throws(() => validateLoanDisbursement(purchase, {}, { disbursement_medium: 'Transferencia' }), { status: 409 });
+  const { db } = database([purchase]);
+  await assert.rejects(applyLoanDisbursements(db, [slip(purchase)]), { status: 409 });
+});
+
+test('transferencia confirmada informa una sola vez y protege sus datos', async () => {
+  const transfer = { ...loan, debt_origin: 'Desembolso de dinero', disbursement_method: null,
+    disbursement_medium: 'Transferencia', disbursement_entity: 'BCP', disbursement_reference: 'OP-123',
+    disbursement_confirmed: true, disbursement_confirmed_date: '2026-11-25' };
+  validateLoanDisbursement(null, transfer, {}, true);
+  const args = { loans: [transfer], month: 11, year: 2026, payrollType: 'Mensual' };
+  assert.equal(buildDisbursementsByEmployee(args).e1[0].includes_in_payment, false);
+  assert.deepEqual(buildDisbursementsByEmployee({ ...args, loans: [{ ...transfer, disbursement_confirmed: false }] }), {});
+  const { db, state } = database([transfer]);
+  const p = slip(transfer); state.payslips.push(p);
+  await applyLoanDisbursements(db, [p]);
+  assert.equal(payslipTotalToDeliver(p), 800);
+  assert.equal(payslipInformativeDisbursement(p), 1200);
+  await assert.rejects(applyLoanDisbursements(db, [slip(transfer, 'p2')]), { status: 409 });
+  for (const patch of [{ debt_origin: 'Compra de bien o servicio' }, { disbursement_medium: 'Cheque' }, { disbursement_reference: 'other' }]) {
+    assert.throws(() => validateLoanDisbursement(transfer, {}, patch), { status: 409 });
+  }
+});

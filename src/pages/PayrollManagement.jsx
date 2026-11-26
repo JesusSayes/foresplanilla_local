@@ -76,6 +76,7 @@ import {
   buildDisbursementsByEmployee,
   buildDisbursementSummary,
 } from "@/lib/loanDisbursement";
+import { buildLoanConceptsForEmployee } from "@/lib/loanPayrollConcepts";
 import {
   generatePayrollSummaryPDF,
 } from "@/lib/payrollPdfExport";
@@ -1140,6 +1141,11 @@ export default function PayrollManagement() {
       const fixedConceptsForMonth = filterCoveredCostConcepts(employeeFixedConcepts, configuredConcepts);
       const allEmpConcepts = [...generalConcepts, ...specificConcepts, ...fixedConceptsForMonth];
 
+      // Cuotas que consume el concepto de préstamo. Se declara aquí, fuera del armado
+      // de conceptos, para que el contexto del cálculo la use en cualquier tipo de
+      // planilla. Las deudas por compra de bien o servicio se descuentan aparte.
+      let loanInstallmentsForCalc = loanInstallmentsByEmployee[emp.id] || [];
+
       // Porcentaje quincenal desde la configuración (decimal, ej: 0.40)
       const quincenalPct = (payrollConfig?.quincenal_percentage ?? 40) / 100;
 
@@ -1212,18 +1218,13 @@ export default function PayrollManagement() {
             String(c.calculation_formula || "").trim().toLowerCase() === "loan_installment" ||
             /pr[eé]stamo/i.test(c.concept_name || ""))
           );
-          if (!hasLoanConcept) {
-            conceptsForCalc.push({
-              employee_id: emp.id,
-              concept_type: "Descuento",
-              concept_category: "Préstamos",
-              concept_name: "Cuota de Préstamo",
-              system_logic_type: "loan_installment",
-              is_dynamic: true,
-              is_recurring: true,
-              applies_to_payroll_types: ["Mensual"],
-            });
-          }
+          const loanPlan = buildLoanConceptsForEmployee({
+            employeeId: emp.id,
+            installments: empLoanInstallments,
+            hasConfiguredLoanConcept: hasLoanConcept,
+          });
+          loanInstallmentsForCalc = loanPlan.installmentsForCalc;
+          conceptsForCalc.push(...loanPlan.concepts);
         }
       }
 
@@ -1422,7 +1423,7 @@ export default function PayrollManagement() {
         early_departure_records: earlyDepartureRecords,
         afp: allAfps.find(a => a.id === emp.afp_id) || null,
         enable_tardiness_compensation: enableTardinessCompensation,
-        loan_installments: loanInstallmentsByEmployee[emp.id] || [],
+        loan_installments: loanInstallmentsForCalc,
         // Total de descuentos de asistencia que este módulo aplica por separado al neto.
         // Se entrega al motor para que reduzcan la base previsional (remuneracion_afecta)
         // antes de evaluar las fórmulas dinámicas y el aporte AFP/ONP. El motor NO los

@@ -1,12 +1,13 @@
 import {
   buildDisbursementEntry, buildDisbursementSummary, payslipDisbursementAmount,
   DISBURSEMENT_METHODS, DISBURSEMENT_METHOD_PAYROLL, DISBURSEMENT_METHOD_OUTSIDE,
+  DEBT_ORIGINS, DEBT_ORIGIN_PURCHASE, DISBURSEMENT_MEDIUMS, CASH_MEDIUM, hasDisbursementData,
 } from '../../src/lib/loanDisbursement.js';
 
 const fail = message => Object.assign(new Error(message), { status: 409 });
 const money = value => Math.round(Number(value || 0) * 100);
 const iso = value => value instanceof Date ? value.toISOString().slice(0, 10) : value || null;
-const fields = ['disbursement_date', 'disbursement_method', 'disbursement_confirmed', 'disbursement_confirmed_date'];
+const fields = ['debt_origin', 'debt_concept', 'supporting_document', 'disbursement_medium', 'disbursement_entity', 'disbursement_reference', 'disbursement_date', 'disbursement_method', 'disbursement_confirmed', 'disbursement_confirmed_date'];
 const internalFields = ['disbursement_payslip_id', 'disbursement_applied_at'];
 const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
   Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
@@ -15,7 +16,8 @@ const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.te
 export async function enrichLoans(db, loans) {
   const list = Array.isArray(loans) ? loans : loans ? [loans] : [];
   if (!list.length) return loans;
-  const rows = await db.$queryRawUnsafe(`SELECT id, disbursement_date, disbursement_method,
+  const rows = await db.$queryRawUnsafe(`SELECT id, debt_origin, debt_concept, supporting_document,
+    disbursement_medium, disbursement_entity, disbursement_reference, disbursement_date, disbursement_method,
     disbursement_confirmed, disbursement_confirmed_date, disbursement_payslip_id,
     disbursement_applied_at FROM public.loan WHERE id = ANY($1::text[])`, list.map(l => l.id));
   const byId = new Map(rows.map(r => [r.id, r]));
@@ -41,20 +43,36 @@ export function validateLoanDisbursement(current, body, patch, creating = false)
     throw fail('El capital del préstamo debe ser mayor a cero.');
   }
   const date = iso(next.disbursement_date), method = next.disbursement_method;
-  if ((creating || date || method) && (!validDate(date) || !DISBURSEMENT_METHODS.includes(method))) {
-    throw fail('Registre una fecha válida y una modalidad de desembolso.');
+  const medium = next.disbursement_medium;
+  const purchase = next.debt_origin === DEBT_ORIGIN_PURCHASE;
+  for (const field of fields.filter(f => !['disbursement_confirmed', 'disbursement_date', 'disbursement_confirmed_date'].includes(f))) {
+    if (next[field] != null && typeof next[field] !== 'string') throw fail('Los datos de la deuda deben ser texto.');
+  }
+  if (next.debt_origin && !DEBT_ORIGINS.includes(next.debt_origin)) throw fail('Origen de deuda inválido.');
+  if (purchase) {
+    if (!next.debt_concept?.trim() || !next.supporting_document?.trim()) throw fail('La compra requiere concepto y documento de sustento.');
+    if (date || method || medium || next.disbursement_entity || next.disbursement_reference || next.disbursement_confirmed || next.disbursement_confirmed_date) {
+      throw fail('Una compra sin entrega de dinero no admite datos de desembolso.');
+    }
+  } else if (medium) {
+    if (!DISBURSEMENT_MEDIUMS.includes(medium) || !validDate(date) ||
+        (medium !== CASH_MEDIUM && !next.disbursement_entity?.trim()) || !next.disbursement_reference?.trim()) {
+      throw fail('Registre medio, fecha válida, entidad cuando corresponda y sustento del desembolso.');
+    }
+  } else if ((creating || date || method || next.debt_origin) && (!validDate(date) || !DISBURSEMENT_METHODS.includes(method))) {
+    throw fail('Registre una fecha válida y un medio de desembolso.');
   }
   if (Object.hasOwn(patch, 'disbursement_confirmed') && typeof patch.disbursement_confirmed !== 'boolean') {
     throw fail('La confirmación debe ser un valor booleano.');
   }
-  if (next.disbursement_confirmed && (!date || !method || !validDate(iso(next.disbursement_confirmed_date)))) {
-    throw fail('La entrega confirmada requiere fecha de desembolso, modalidad y fecha de confirmación.');
+  if (next.disbursement_confirmed && (!hasDisbursementData(next) || !validDate(iso(next.disbursement_confirmed_date)))) {
+    throw fail('La entrega confirmada requiere datos de desembolso y fecha de confirmación.');
   }
   if (current?.disbursement_confirmed && (!next.disbursement_confirmed || iso(next.disbursement_confirmed_date) !== iso(current.disbursement_confirmed_date))) {
     throw fail('No se puede revertir ni cambiar una entrega ya confirmada.');
   }
   if (current?.disbursement_payslip_id || current?.disbursement_confirmed) {
-    const changed = ['employee_id', 'amount', 'disbursement_date', 'disbursement_method'].some(f =>
+    const changed = ['employee_id', 'amount', 'debt_origin', 'disbursement_medium', 'disbursement_entity', 'disbursement_reference', 'disbursement_date', 'disbursement_method'].some(f =>
       f === 'amount' ? money(next[f]) !== money(current[f]) : iso(next[f]) !== iso(current[f]));
     if (changed || next.is_deleted || next.status === 'Cancelado') {
       throw fail('El préstamo tiene un desembolso asociado o confirmado. No puede cambiarse ni eliminarse.');
@@ -66,7 +84,7 @@ export async function saveLoanDisbursement(db, id, patch) {
   const entries = Object.entries(patch).filter(([key]) => fields.includes(key));
   if (!entries.length) return;
   const casts = { disbursement_date: 'date', disbursement_confirmed_date: 'date', disbursement_confirmed: 'boolean', disbursement_method: 'text' };
-  await db.$executeRawUnsafe(`UPDATE public.loan SET ${entries.map(([key], i) => `${key} = $${i + 2}::${casts[key]}`).join(', ')} WHERE id = $1`, id, ...entries.map(([, value]) => value));
+  await db.$executeRawUnsafe(`UPDATE public.loan SET ${entries.map(([key], i) => `${key} = $${i + 2}::${casts[key] || 'text'}`).join(', ')} WHERE id = $1`, id, ...entries.map(([, value]) => value));
 }
 
 export const disbursementItems = p => p?.calculation_summary?.loan_disbursement?.items || [];
@@ -97,13 +115,14 @@ export async function applyLoanDisbursements(db, payslips) {
       const date = iso(loan?.disbursement_date);
       if (!loan || loan.employee_id !== p.employee_id || loan.is_deleted || loan.status === 'Cancelado' ||
           !date || Number(date.slice(0, 4)) !== Number(p.year) || Number(date.slice(5, 7)) !== Number(p.month) ||
-          !DISBURSEMENT_METHODS.includes(loan.disbursement_method) || !Number.isFinite(Number(loan.amount)) || money(loan.amount) <= 0) {
+          !hasDisbursementData(loan) || !Number.isFinite(Number(loan.amount)) || money(loan.amount) <= 0) {
         throw fail('El préstamo o el período del desembolso cambió. Recalcule la planilla.');
       }
       if (loan.disbursement_payslip_id && loan.disbursement_payslip_id !== p.id) throw fail('Otra boleta ya incorporó el desembolso. Recalcule la planilla.');
-      if (loan.disbursement_method === DISBURSEMENT_METHOD_OUTSIDE && !loan.disbursement_confirmed) throw fail('Confirme la entrega fuera de planilla antes de incorporarla.');
+      if ((loan.disbursement_medium || loan.disbursement_method === DISBURSEMENT_METHOD_OUTSIDE) && !loan.disbursement_confirmed) throw fail('Confirme la entrega fuera de planilla antes de incorporarla.');
       const entry = buildDisbursementEntry({ ...loan, disbursement_date: date });
-      if (money(item.amount) !== money(entry.amount) || item.method !== entry.method || item.date !== date || item.includes_in_payment !== entry.includes_in_payment) {
+      if (money(item.amount) !== money(entry.amount) || item.method !== entry.method || item.date !== date || item.includes_in_payment !== entry.includes_in_payment ||
+          ['medium', 'entity', 'reference'].some(key => (item[key] || '') !== entry[key])) {
         throw fail('Los datos del desembolso cambiaron. Actualice la vista previa.');
       }
       canonical.push(entry);
