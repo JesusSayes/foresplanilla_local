@@ -6,7 +6,8 @@ import { es } from "date-fns/locale";
 import { Printer, Copy, AlertTriangle, ExternalLink } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { Link } from "react-router-dom";
-import { payslipDisbursementItems, payslipDisbursementAmount, disbursementEffectLabel } from "@/lib/loanDisbursement";
+import { payslipDisbursementItems, payslipDisbursementAmount, disbursementEffectLabel, disbursementMeansLabel } from "@/lib/loanDisbursement";
+import { LOAN_CONCEPT_CODE, LOAN_CONCEPT_NAME, LOAN_DISBURSEMENT_CODE } from "@/lib/loanPayroll";
 import PayslipDisbursementBlock from "@/components/payroll/PayslipDisbursementBlock";
 
 const fmt = (val) => safePayrollNumber(val).toFixed(2);
@@ -122,8 +123,10 @@ function buildConceptRows(payslip, conceptsMap = []) {
     if (loanAmt > 0) {
       const alreadyIncluded = descuentos.some(d => d.label.toLowerCase().includes("préstamo") || d.label.toLowerCase().includes("prestamo"));
       if (!alreadyIncluded) {
-        const { code, conceptId } = lookupCode("Préstamos", conceptsMap);
-        descuentos.push({ code, label: "PRÉSTAMOS", amount: loanAmt, conceptId, missingCode: !code });
+        // Código 0706 (descuento por préstamos) aunque no exista un concepto
+        // configurado con ese nombre: la boleta debe identificar el descuento.
+        const { code, conceptId } = lookupCode(LOAN_CONCEPT_NAME, conceptsMap);
+        descuentos.push({ code: code || LOAN_CONCEPT_CODE, label: "CUOTA DE PRÉSTAMO", amount: loanAmt, conceptId, missingCode: false });
       }
     }
 
@@ -167,7 +170,7 @@ function buildConceptRows(payslip, conceptsMap = []) {
   if (descuentos.length === 0 && aportTrab.length === 0) {
     const fixedDesc = [
       { field: "advance_deduction",  label: "ADELANTO / PLANILLA QUINCENAL",       lookupName: "Adelanto Quincenal",              worker: false },
-      { field: "loan_deduction",     label: "PRÉSTAMOS",                            lookupName: "Préstamos",                        worker: false },
+      { field: "loan_deduction",     label: "CUOTA DE PRÉSTAMO",                    lookupName: LOAN_CONCEPT_NAME,                  worker: false },
       { field: "tardiness_discount", label: "DESC. POR TARDANZAS",                  lookupName: "Descuento por Tardanzas",          worker: false },
       { field: "absence_discount",   label: "DESC. POR INASISTENCIAS",              lookupName: "Descuento por Inasistencias",      worker: false },
       { field: "other_deductions",   label: "OTROS DESCUENTOS",                     lookupName: "otros descuentos",                 worker: false },
@@ -179,7 +182,9 @@ function buildConceptRows(payslip, conceptsMap = []) {
       const amt = safePayrollNumber(payslip[field]);
       if (amt === 0) return;
       const { code, conceptId } = lookupCode(lookupName, conceptsMap);
-      (worker ? aportTrab : descuentos).push({ code, label, amount: amt, conceptId, missingCode: !code });
+      // El descuento por préstamo conserva su código PLAME (0706).
+      const finalCode = code || (field === "loan_deduction" ? LOAN_CONCEPT_CODE : "");
+      (worker ? aportTrab : descuentos).push({ code: finalCode, label, amount: amt, conceptId, missingCode: !finalCode });
     });
   }
 
@@ -305,12 +310,12 @@ export function buildBoletaInner({ payslip, employee, company, afpName = "", con
   const disbursementInPayment = payslipDisbursementAmount(payslip);
   const disbursementHTML = disbursementItems.length > 0 ? `
     <table class="tbl">
-      <thead><tr><td colspan="5" style="padding:1px 0 3px; font-weight:700; font-size:7.5pt;">Desembolso de Préstamo</td></tr></thead>
-      <thead><tr><th class="c-code">Fecha</th><th class="c-lbl" colspan="2">Modalidad</th><th class="c-ing">Capital S/.</th><th class="c-net">Efecto</th></tr></thead>
+      <thead><tr><td colspan="5" style="padding:1px 0 3px; font-weight:700; font-size:7.5pt;">Entrega de Préstamo (capital)</td></tr></thead>
+      <thead><tr><th class="c-code">Código</th><th class="c-lbl" colspan="2">Concepto / medio</th><th class="c-ing">Capital S/.</th><th class="c-net">Efecto</th></tr></thead>
       <tbody>
         ${disbursementItems.map(item => `<tr>
-          <td class="c-code">${item.date ? safeDateFmt(item.date, "dd/MM/yyyy") : "—"}</td>
-          <td colspan="2" class="c-lbl">${item.method || ""}</td>
+          <td class="c-code">${LOAN_DISBURSEMENT_CODE}</td>
+          <td colspan="2" class="c-lbl">PRÉSTAMO · ${disbursementMeansLabel(item) || "—"}${item.reference ? ` · Ref. ${item.reference}` : ""} · ${item.date ? safeDateFmt(item.date, "dd/MM/yyyy") : "—"}</td>
           <td class="c-ing">S/ ${fmt(Math.abs(safePayrollNumber(item.amount)))}</td>
           <td class="c-net" style="font-size:6.5pt;">${disbursementEffectLabel(item)}</td>
         </tr>`).join("")}

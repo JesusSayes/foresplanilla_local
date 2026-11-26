@@ -14,6 +14,16 @@ export const MAX_LOAN_INSTALLMENTS = 12;
 
 export const LOAN_CONCEPT_NAME = "Cuota de Préstamo";
 export const LOAN_CONCEPT_CATEGORY = "Préstamos";
+// Código del descuento por préstamos (PLAME, según RRHH). Se conserva como texto
+// para mantener el cero inicial.
+export const LOAN_CONCEPT_CODE = "0706";
+// Código del ingreso asociado a la entrega del préstamo (PLAME, según RRHH). Es
+// independiente del descuento de la cuota y se usa solo para identificar el
+// capital entregado en la boleta.
+export const LOAN_DISBURSEMENT_CODE = "1006";
+// Deuda por compra de bien o servicio: se descuenta en su propio concepto y su
+// código queda pendiente de confirmación por RRHH (no se asimila al 0706).
+export const PURCHASE_DEBT_CONCEPT_NAME = "Descuento por compra de bienes";
 
 // Cuotas pendientes del período agrupadas por empleado (solo préstamos activos).
 export const buildInstallmentsByEmployee = (installments = [], activeLoans = []) => {
@@ -23,7 +33,9 @@ export const buildInstallmentsByEmployee = (installments = [], activeLoans = [])
     const loan = loansById.get(inst.loan_id);
     if (!loan) return;
     if (!byEmployee[loan.employee_id]) byEmployee[loan.employee_id] = [];
-    byEmployee[loan.employee_id].push(inst);
+    // El origen acompaña a la cuota para separar el descuento de préstamo del de
+    // una deuda por compra de bien o servicio.
+    byEmployee[loan.employee_id].push({ ...inst, debt_origin: loan.debt_origin || "" });
   });
   return byEmployee;
 };

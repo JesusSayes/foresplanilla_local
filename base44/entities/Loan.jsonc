@@ -12,7 +12,7 @@
     },
     "amount": {
       "type": "number",
-      "description": "Monto total del pr\u00e9stamo (capital desembolsado). Es el monto que se entrega al trabajador y no se repite en otro campo."
+      "description": "Monto total de la deuda: el capital entregado al trabajador o el importe de la compra cuando no hubo entrega de dinero. Es la suma de las cuotas y no se repite en otro campo."
     },
     "total_installments": {
       "type": "integer",
@@ -30,7 +30,7 @@
     "start_date": {
       "type": "string",
       "format": "date",
-      "description": "Fecha de inicio del descuento de las cuotas. Es independiente de la fecha de desembolso."
+      "description": "Fecha de inicio del descuento de las cuotas. Es independiente de la fecha efectiva del desembolso."
     },
     "end_date": {
       "type": "string",
@@ -60,10 +60,54 @@
       "format": "date",
       "description": "Fecha de aprobaci\u00f3n"
     },
+    "debt_origin": {
+      "type": "string",
+      "enum": [
+        "Desembolso de dinero",
+        "Compra de bien o servicio"
+      ],
+      "enumColors": [
+        "blue",
+        "purple"
+      ],
+      "description": "Origen de la deuda del trabajador. 'Desembolso de dinero': PAMA entreg\u00f3 el capital (transferencia, dep\u00f3sito, cheque o efectivo) y corresponde registrar medio, entidad, fecha y referencia. 'Compra de bien o servicio': el trabajador debe un importe por una compra a la empresa, no hubo entrega de dinero y no corresponde registrar desembolso. Los registros hist\u00f3ricos pueden quedar vac\u00edos: no se completan solos."
+    },
+    "debt_concept": {
+      "type": "string",
+      "description": "Concepto de la deuda cuando no hubo entrega de dinero (ej: Compra de puerta). Solo aplica al origen 'Compra de bien o servicio'."
+    },
+    "supporting_document": {
+      "type": "string",
+      "description": "Documento que sustenta la compra o deuda sin entrega de dinero (factura, boleta, documento interno)."
+    },
     "disbursement_date": {
       "type": "string",
       "format": "date",
-      "description": "Fecha programada del desembolso (entrega del capital). Es independiente de start_date, que indica cu\u00e1ndo comienzan los descuentos de las cuotas."
+      "description": "Fecha efectiva en que se entreg\u00f3 el dinero al trabajador. Es independiente de start_date, que indica cu\u00e1ndo comienzan los descuentos de las cuotas."
+    },
+    "disbursement_medium": {
+      "type": "string",
+      "enum": [
+        "Transferencia",
+        "Dep\u00f3sito",
+        "Cheque",
+        "Efectivo / Caja chica"
+      ],
+      "enumColors": [
+        "blue",
+        "blue",
+        "yellow",
+        "gray"
+      ],
+      "description": "Medio por el que se entreg\u00f3 el dinero. No tiene valor por defecto: caja chica no es una modalidad habitual en PAMA. Es independiente de que la cuota se cobre mediante planilla."
+    },
+    "disbursement_entity": {
+      "type": "string",
+      "description": "Entidad bancaria o financiera por la que se entreg\u00f3 el dinero (BBVA, BCP, Caja Arequipa, Caja Huancayo u otra). No aplica a efectivo o caja chica."
+    },
+    "disbursement_reference": {
+      "type": "string",
+      "description": "Referencia o sustento documental de la entrega: n\u00famero de operaci\u00f3n, cheque o comprobante."
     },
     "disbursement_method": {
       "type": "string",
@@ -75,12 +119,12 @@
         "blue",
         "gray"
       ],
-      "description": "Modalidad del desembolso. 'Por planilla': el capital se entrega junto con la boleta del periodo y se suma una sola vez al importe a entregar al trabajador. 'Entregado fuera de planilla': se entreg\u00f3 por otro medio; la boleta solo lo informa y no se suma al neto."
+      "description": "Modalidad hist\u00f3rica del desembolso ('Por planilla' / 'Entregado fuera de planilla'). No identifica medio ni entidad, por lo que se conserva solo en registros anteriores y no se usa en los nuevos: estos registran disbursement_medium y disbursement_entity. No se reclasifica autom\u00e1ticamente."
     },
     "disbursement_confirmed": {
       "type": "boolean",
       "default": false,
-      "description": "Confirmaci\u00f3n efectiva de la entrega o pago del capital. Se registra manualmente: calcular o generar una boleta no la marca."
+      "description": "Confirmaci\u00f3n efectiva de la entrega del dinero, registrada manualmente. Calcular o generar una boleta no la marca. No aplica a deudas sin entrega de dinero."
     },
     "disbursement_confirmed_date": {
       "type": "string",
