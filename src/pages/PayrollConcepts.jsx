@@ -19,6 +19,9 @@ import AvailableConceptsColumn from "@/components/payroll/AvailableConceptsColum
 import { isPensionConcept } from "@/lib/pensionConcepts";
 import { CONCEPT_FUNCTIONS, validateConceptDeclaration, isEmployerDefinedCode } from "@/lib/payrollConceptCatalog";
 
+// Meses del período del concepto (month/year)
+const PERIOD_MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+
 // Conceptos predefinidos según legislación peruana
 const PREDEFINED_CONCEPTS = {
   ingresos: [
@@ -216,6 +219,8 @@ export default function PayrollConcepts() {
     is_mandatory: false,
     applies_to_payroll_types: ["Mensual"],
     notes: "",
+    month: selectedMonth,
+    year: selectedYear,
   });
   const [editingConcept, setEditingConcept] = useState(null);
   const [formErrors, setFormErrors] = useState({});
@@ -290,7 +295,7 @@ export default function PayrollConcepts() {
       return await base44.entities.PayrollConcept.create(data);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries(["payrollConcepts"]);
+      queryClient.invalidateQueries({ queryKey: ["payrollConcepts"] });
       toast.success(editingConcept ? "Concepto actualizado" : "Concepto creado correctamente");
       setIsSaving(false);
       resetForm();
@@ -306,7 +311,7 @@ export default function PayrollConcepts() {
       return await base44.entities.PayrollConcept.delete(id);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries(["payrollConcepts"]);
+      queryClient.invalidateQueries({ queryKey: ["payrollConcepts"] });
       toast.success("Concepto eliminado");
     },
     onError: () => {
@@ -330,7 +335,7 @@ export default function PayrollConcepts() {
       return conceptsToDelete.length;
     },
     onSuccess: (count) => {
-      queryClient.invalidateQueries(["payrollConcepts"]);
+      queryClient.invalidateQueries({ queryKey: ["payrollConcepts"] });
       toast.success(`${count} conceptos eliminados. Conceptos AFP y ONP preservados.`);
     },
     onError: () => {
@@ -377,7 +382,7 @@ export default function PayrollConcepts() {
       return { total: onpEmployees.length, synced: syncedCount };
     },
     onSuccess: (result) => {
-      queryClient.invalidateQueries(["payrollConcepts"]);
+      queryClient.invalidateQueries({ queryKey: ["payrollConcepts"] });
       toast.success(
         `Sincronización completa: ${result.synced} empleados actualizados de ${result.total} con ONP`
       );
@@ -474,8 +479,10 @@ export default function PayrollConcepts() {
       concept_code: String(formData.concept_code || "").trim(),
       amount: (formData.is_dynamic || formData.system_logic_type) ? 0 : parseFloat(formData.amount),
       calculation_formula: formData.system_logic_type ? "" : formData.calculation_formula,
-      month: formData.month || selectedMonth,
-      year: formData.year || selectedYear,
+      // El período del concepto manda: al editar se conserva el del registro, nunca se
+      // reemplaza por el mes actual de la página.
+      month: formData.month || editingConcept?.month || selectedMonth,
+      year: formData.year || editingConcept?.year || selectedYear,
     };
 
     // Definición declarada: los códigos 1001–1020 exigen descripción y no pueden
@@ -511,7 +518,7 @@ export default function PayrollConcepts() {
           });
         }
         
-        queryClient.invalidateQueries(["payrollConcepts"]);
+        queryClient.invalidateQueries({ queryKey: ["payrollConcepts"] });
         toast.success(`Concepto ONP agregado para ${onpEmployees.length} empleados con ONP`);
         setIsSaving(false);
         resetForm();
@@ -542,6 +549,9 @@ export default function PayrollConcepts() {
       is_mandatory: concept.is_mandatory || false,
       applies_to_payroll_types: concept.applies_to_payroll_types || ["Mensual"],
       notes: concept.notes || "",
+      // El período del registro existente se conserva al editar (no se reemplaza por el mes actual).
+      month: concept.month || selectedMonth,
+      year: concept.year || selectedYear,
     });
     setShowForm(true);
   };
@@ -564,6 +574,8 @@ export default function PayrollConcepts() {
       is_mandatory: concept.is_mandatory || false,
       applies_to_payroll_types: concept.applies_to_payroll_types || ["Mensual"],
       notes: concept.notes || "",
+      month: selectedMonth,
+      year: selectedYear,
     });
     setShowForm(true);
     toast.info("Concepto copiado. Modifica y guarda.");
@@ -678,7 +690,7 @@ export default function PayrollConcepts() {
       return results;
     },
     onSuccess: (results) => {
-      queryClient.invalidateQueries(["payrollConcepts"]);
+      queryClient.invalidateQueries({ queryKey: ["payrollConcepts"] });
       if (results.errors > 0) {
         toast.error(`${results.success} conceptos creados. ${results.errors} errores. Revisa la consola para detalles.`, { duration: 6000 });
         console.error("Errores en carga masiva:", results.errorDetails);
@@ -731,11 +743,21 @@ export default function PayrollConcepts() {
       is_mandatory: false,
       applies_to_payroll_types: ["Mensual"],
       notes: "",
+      month: selectedMonth,
+      year: selectedYear,
     });
     setEditingConcept(null);
     setFormErrors({});
     setIsSaving(false);
     setShowForm(false);
+  };
+
+  // Nuevo concepto: arranca con el período visible en la página.
+  const openNewConceptForm = () => {
+    setEditingConcept(null);
+    setFormData((prev) => ({ ...prev, month: selectedMonth, year: selectedYear }));
+    setFormErrors({});
+    setShowForm(true);
   };
 
   const filteredEmployees = allEmployees.filter(emp => 
@@ -766,6 +788,10 @@ export default function PayrollConcepts() {
     aportaciones: payrollConcepts.filter(c => c.concept_type === "Aportación").length,
   };
 
+  const currentYear = new Date().getFullYear();
+  const periodYears = Array.from({ length: 6 }, (_, i) => currentYear - 2 + i);
+  if (!periodYears.includes(selectedYear)) periodYears.unshift(selectedYear);
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-slate-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-8">
@@ -778,9 +804,32 @@ export default function PayrollConcepts() {
               Configura ingresos, descuentos y aportaciones según legislación peruana
             </p>
           </div>
-          <div className="flex flex-wrap gap-2 sm:gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-3 py-1.5 shadow-sm">
+              <span className="text-xs font-semibold text-slate-600">Período</span>
+              <Select value={String(selectedMonth)} onValueChange={(v) => setSelectedMonth(Number(v))}>
+                <SelectTrigger className="h-8 w-32 border-0 shadow-none">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PERIOD_MONTHS.map((name, idx) => (
+                    <SelectItem key={name} value={String(idx + 1)}>{name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={String(selectedYear)} onValueChange={(v) => setSelectedYear(Number(v))}>
+                <SelectTrigger className="h-8 w-24 border-0 shadow-none">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {periodYears.map((y) => (
+                    <SelectItem key={y} value={String(y)}>{y}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             <Button
-              onClick={() => setShowForm(true)}
+              onClick={openNewConceptForm}
               className="bg-indigo-600 hover:bg-indigo-700"
             >
               <Plus className="w-4 h-4 mr-2" />
@@ -1266,7 +1315,7 @@ export default function PayrollConcepts() {
                           Conceptos únicos que solo se aplican a este empleado
                         </p>
                       </div>
-                      <Button size="sm" onClick={() => setShowForm(true)} className="bg-blue-600 hover:bg-blue-700">
+                      <Button size="sm" onClick={openNewConceptForm} className="bg-blue-600 hover:bg-blue-700">
                         <Plus className="w-4 h-4 mr-2" />
                         Agregar Concepto
                       </Button>
@@ -1280,7 +1329,7 @@ export default function PayrollConcepts() {
                         <p className="text-xs">Este empleado solo tiene los conceptos generales aplicables</p>
                         <Button 
                           size="sm" 
-                          onClick={() => setShowForm(true)}
+                          onClick={openNewConceptForm}
                           className="mt-4"
                           variant="outline"
                         >
@@ -1637,6 +1686,46 @@ export default function PayrollConcepts() {
                   </div>
                 </div>
               )}
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <Label>Mes del Período *</Label>
+                  <Select
+                    value={String(formData.month || selectedMonth)}
+                    onValueChange={(v) => setFormData({ ...formData, month: Number(v) })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PERIOD_MONTHS.map((name, idx) => (
+                        <SelectItem key={name} value={String(idx + 1)}>{name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label>Año del Período *</Label>
+                  <Select
+                    value={String(formData.year || selectedYear)}
+                    onValueChange={(v) => setFormData({ ...formData, year: Number(v) })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {[...new Set([formData.year || selectedYear, ...periodYears])]
+                        .sort((a, b) => a - b)
+                        .map((y) => (
+                          <SelectItem key={y} value={String(y)}>{y}</SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <p className="text-xs text-slate-500 -mt-2">
+                El período se guarda con el concepto y se conserva al editar un registro histórico.
+              </p>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>

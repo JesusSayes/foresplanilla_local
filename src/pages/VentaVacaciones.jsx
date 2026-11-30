@@ -49,23 +49,23 @@ export default function VentaVacaciones() {
       });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries(["ventasVacaciones"]);
+      queryClient.invalidateQueries({ queryKey: ["ventasVacaciones"] });
       toast.success("Venta de vacaciones registrada");
       setShowForm(false);
       setEditingVenta(null);
     },
-    onError: () => toast.error("Error al registrar venta"),
+    onError: (error) => toast.error(error?.message || "Error al registrar venta"),
   });
 
   const updateMutation = useMutation({
     mutationFn: async ({ id, data }) => await base44.entities.VentaVacaciones.update(id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries(["ventasVacaciones"]);
+      queryClient.invalidateQueries({ queryKey: ["ventasVacaciones"] });
       toast.success("Venta actualizada");
       setShowForm(false);
       setEditingVenta(null);
     },
-    onError: () => toast.error("Error al actualizar"),
+    onError: (error) => toast.error(error?.message || "Error al actualizar"),
   });
 
   const approveMutation = useMutation({
@@ -75,10 +75,10 @@ export default function VentaVacaciones() {
       approved_date: new Date().toISOString(),
     }),
     onSuccess: () => {
-      queryClient.invalidateQueries(["ventasVacaciones"]);
-      toast.success("Venta aprobada");
+      queryClient.invalidateQueries({ queryKey: ["ventasVacaciones"] });
+      toast.success("Venta aprobada. No genera conceptos en la boleta.");
     },
-    onError: () => toast.error("Error al aprobar"),
+    onError: (error) => toast.error(error?.message || "Error al aprobar"),
   });
 
   const rejectMutation = useMutation({
@@ -89,10 +89,10 @@ export default function VentaVacaciones() {
       rejection_reason: reason || "Sin motivo",
     }),
     onSuccess: () => {
-      queryClient.invalidateQueries(["ventasVacaciones"]);
+      queryClient.invalidateQueries({ queryKey: ["ventasVacaciones"] });
       toast.success("Venta rechazada");
     },
-    onError: () => toast.error("Error al rechazar"),
+    onError: (error) => toast.error(error?.message || "Error al rechazar"),
   });
 
   const applyMutation = useMutation({
@@ -103,10 +103,10 @@ export default function VentaVacaciones() {
       });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries(["ventasVacaciones"]);
-      toast.success("Venta aplicada a la planilla");
+      queryClient.invalidateQueries({ queryKey: ["ventasVacaciones"] });
+      toast.success("Venta marcada como Aplicada. El ingreso se registra en Conceptos de Planilla → Por Empleado.", { duration: 7000 });
     },
-    onError: () => toast.error("Error al aplicar"),
+    onError: (error) => toast.error(error?.message || "Error al aplicar"),
   });
 
   const markPaidMutation = useMutation({
@@ -116,10 +116,10 @@ export default function VentaVacaciones() {
       });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries(["ventasVacaciones"]);
-      toast.success("Venta marcada como pagada");
+      queryClient.invalidateQueries({ queryKey: ["ventasVacaciones"] });
+      toast.success("Venta marcada como pagada. No genera conceptos en la boleta.");
     },
-    onError: () => toast.error("Error al marcar como pagada"),
+    onError: (error) => toast.error(error?.message || "Error al marcar como pagada"),
   });
 
   const revertMutation = useMutation({
@@ -131,10 +131,10 @@ export default function VentaVacaciones() {
       });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries(["ventasVacaciones"]);
+      queryClient.invalidateQueries({ queryKey: ["ventasVacaciones"] });
       toast.success("Venta revertida");
     },
-    onError: () => toast.error("Error al revertir"),
+    onError: (error) => toast.error(error?.message || "Error al revertir"),
   });
 
   const getEmployeeName = (id) => {
@@ -170,6 +170,19 @@ export default function VentaVacaciones() {
           <Button onClick={() => { setEditingVenta(null); setShowForm(true); }} className="bg-indigo-600 hover:bg-indigo-700">
             <Plus className="w-4 h-4 mr-2" /> Nueva Venta
           </Button>
+        </div>
+
+        {/* Alcance de las acciones: los estados no generan conceptos en la boleta */}
+        <div className="mb-6 bg-amber-50 border border-amber-200 rounded-lg p-4">
+          <div className="flex items-start gap-2">
+            <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div className="text-sm text-amber-900 space-y-1">
+              <p className="font-semibold">Estas acciones solo cambian el estado del registro</p>
+              <p>Registrar, aprobar, marcar como aplicada o como pagada <strong>no incorpora ingresos ni descuentos a ninguna boleta</strong>.</p>
+              <p>El ingreso se configura en <strong>Conceptos de Planilla → Por Empleado</strong>, indicando el mes del período en que corresponde pagarlo.</p>
+              <p>La columna «Pago en» es solo una referencia del período a configurar: no genera planilla por sí sola.</p>
+            </div>
+          </div>
         </div>
 
         {/* Stats */}
@@ -275,7 +288,7 @@ export default function VentaVacaciones() {
                               </>
                             )}
                             {v.status === "Aprobada" && (
-                              <Button size="sm" variant="ghost" className="text-green-600 hover:bg-green-50" onClick={() => applyMutation.mutate(v)} title="Aplicar a planilla">
+                              <Button size="sm" variant="ghost" className="text-green-600 hover:bg-green-50" onClick={() => applyMutation.mutate(v)} title="Marcar como aplicada (no genera boleta)">
                                 <DollarSign className="w-4 h-4" />
                               </Button>
                             )}

@@ -52,23 +52,23 @@ export default function AdelantosGratificacion() {
       });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries(["adelantosGratificacion"]);
+      queryClient.invalidateQueries({ queryKey: ["adelantosGratificacion"] });
       toast.success("Adelanto registrado");
       setShowForm(false);
       setEditingAdelanto(null);
     },
-    onError: () => toast.error("Error al registrar adelanto"),
+    onError: (error) => toast.error(error?.message || "Error al registrar adelanto"),
   });
 
   const updateMutation = useMutation({
     mutationFn: async ({ id, data }) => await base44.entities.AdelantoGratificacion.update(id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries(["adelantosGratificacion"]);
+      queryClient.invalidateQueries({ queryKey: ["adelantosGratificacion"] });
       toast.success("Adelanto actualizado");
       setShowForm(false);
       setEditingAdelanto(null);
     },
-    onError: () => toast.error("Error al actualizar"),
+    onError: (error) => toast.error(error?.message || "Error al actualizar"),
   });
 
   const approveMutation = useMutation({
@@ -78,10 +78,10 @@ export default function AdelantosGratificacion() {
       approved_date: new Date().toISOString(),
     }),
     onSuccess: () => {
-      queryClient.invalidateQueries(["adelantosGratificacion"]);
-      toast.success("Adelanto aprobado");
+      queryClient.invalidateQueries({ queryKey: ["adelantosGratificacion"] });
+      toast.success("Adelanto aprobado. No genera conceptos en la boleta.");
     },
-    onError: () => toast.error("Error al aprobar"),
+    onError: (error) => toast.error(error?.message || "Error al aprobar"),
   });
 
   const applyMutation = useMutation({
@@ -90,14 +90,13 @@ export default function AdelantosGratificacion() {
         status: "Aplicado",
         applied_amount: adelanto.amount,
         remaining_balance: 0,
-        applied_date: new Date().toISOString(),
       });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries(["adelantosGratificacion"]);
-      toast.success("Adelanto aplicado a la gratificación");
+      queryClient.invalidateQueries({ queryKey: ["adelantosGratificacion"] });
+      toast.success("Adelanto marcado como Aplicado: el saldo se descuenta de la gratificación. No genera boleta.", { duration: 7000 });
     },
-    onError: () => toast.error("Error al aplicar"),
+    onError: (error) => toast.error(error?.message || "Error al aplicar"),
   });
 
   const markPaidMutation = useMutation({
@@ -108,10 +107,10 @@ export default function AdelantosGratificacion() {
       });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries(["adelantosGratificacion"]);
-      toast.success("Adelanto marcado como pagado");
+      queryClient.invalidateQueries({ queryKey: ["adelantosGratificacion"] });
+      toast.success("Adelanto marcado como pagado. No genera conceptos en la boleta.");
     },
-    onError: () => toast.error("Error al marcar como pagado"),
+    onError: (error) => toast.error(error?.message || "Error al marcar como pagado"),
   });
 
   const revertMutation = useMutation({
@@ -123,10 +122,10 @@ export default function AdelantosGratificacion() {
       });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries(["adelantosGratificacion"]);
+      queryClient.invalidateQueries({ queryKey: ["adelantosGratificacion"] });
       toast.success("Adelanto revertido");
     },
-    onError: () => toast.error("Error al revertir"),
+    onError: (error) => toast.error(error?.message || "Error al revertir"),
   });
 
   const getEmployeeName = (id) => {
@@ -163,6 +162,20 @@ export default function AdelantosGratificacion() {
           <Button onClick={() => { setEditingAdelanto(null); setShowForm(true); }} className="bg-indigo-600 hover:bg-indigo-700">
             <Plus className="w-4 h-4 mr-2" /> Nuevo Adelanto
           </Button>
+        </div>
+
+        {/* Alcance de las acciones: los estados no generan conceptos en la boleta */}
+        <div className="mb-6 bg-amber-50 border border-amber-200 rounded-lg p-4">
+          <div className="flex items-start gap-2">
+            <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div className="text-sm text-amber-900 space-y-1">
+              <p className="font-semibold">Estas acciones solo cambian el estado del registro</p>
+              <p>Registrar, aprobar, aplicar o marcar como pagado <strong>no incorpora ingresos ni descuentos a ninguna boleta</strong>.</p>
+              <p>El ingreso del adelanto se configura en <strong>Conceptos de Planilla → Por Empleado</strong>, con el mes del período en que se paga.</p>
+              <p>El período de gratificación destino (Julio o Diciembre) <strong>no es</strong> el mes del ingreso del adelanto.</p>
+              <p>«Aplicado» significa que el adelanto se descuenta de la gratificación y puede dejar el saldo pendiente en cero.</p>
+            </div>
+          </div>
         </div>
 
         {/* Stats */}
@@ -272,7 +285,7 @@ export default function AdelantosGratificacion() {
                               </>
                             )}
                             {a.status === "Aprobado" && a.apply_to_gratification && (
-                              <Button size="sm" variant="ghost" className="text-green-600 hover:bg-green-50" onClick={() => applyMutation.mutate(a)} title="Aplicar a gratificación">
+                              <Button size="sm" variant="ghost" className="text-green-600 hover:bg-green-50" onClick={() => applyMutation.mutate(a)} title="Marcar como aplicado (descuenta el saldo de la gratificación; no genera boleta)">
                                 <DollarSign className="w-4 h-4" />
                               </Button>
                             )}
