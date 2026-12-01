@@ -147,6 +147,10 @@ for (const name of Object.keys(schemas)) {
       const existing = (await db.query(`SELECT * FROM ${table(name)} WHERE id = $1 AND ${scope(req, name, params)} FOR UPDATE`, params)).rows[0];
       if (!existing) throw Object.assign(new Error('Registro no encontrado'), { status: 404 });
       if (data.employee_id && data.employee_id !== existing.employee_id) await employeeExists(db, data.employee_id);
+      if (['VentaVacaciones', 'AdelantoGratificacion'].includes(name)) {
+        if ('applied_to_payslip_id' in data) throw badRequest('La asociación a boleta se gestiona al generar la planilla');
+        if (existing.applied_to_payslip_id && Object.keys(data).some(key => ['employee_id', 'amount', 'days_sold', 'payment_period_month', 'payment_period_year', 'payment_payroll_type', 'payroll_type'].includes(key) || (key === 'status' && ['Revertida', 'Revertido', 'Rechazada'].includes(data.status)))) throw badRequest('Elimine o regenere primero la boleta calculada asociada');
+      }
       if (name === 'HorasExtrasManual') {
         await assertOpen(db, existing);
         if (existing.status !== 'Activo' || data.status !== 'Revertido' || Object.keys(data).some(key => !['status', 'reverted_by', 'reverted_date', 'revert_reason'].includes(key))) throw badRequest('Las horas manuales solo pueden revertirse');

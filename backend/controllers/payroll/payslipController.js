@@ -1,3 +1,4 @@
+import { applyVacationAdvances, releaseVacationAdvances, guardVacationAdvanceUpdate } from '../../services/vacationAdvancePayroll.js';
 import { applyLoanDisbursements, releaseLoanDisbursements, guardDisbursementUpdate,
   stripDisbursementAmount, exposePayslipDisbursement } from '../../services/loanDisbursement.js';
 import { validateMedicalPayroll } from '../../services/medicalPayrollValidation.js';
@@ -90,6 +91,7 @@ export const create = async (req, res) => {
       await applyLoanDisbursements(db, [validated]);
       Object.assign(created, validated);
       await applyLoanInstallments(db, [created]);
+      await applyVacationAdvances(db, [created]);
       return created;
     }, { isolationLevel: "Serializable" });
 
@@ -232,6 +234,7 @@ export const bulkCreate = async (req, res) => {
             (['Aprobada', 'Pagada'].includes(p.status) || p.digital_signature_url))) {
           throw Object.assign(new Error('No se pueden reemplazar boletas médicas aprobadas, pagadas o firmadas'), { status: 409 });
         }
+        await releaseVacationAdvances(db, stale);
         await releaseLoanDisbursements(db, stale);
         await revertLoanInstallments(db, stale.map(p => p.id));
         await db.payslip.deleteMany({ where: { id: { in: stale.map(p => p.id) } } });
@@ -244,6 +247,7 @@ export const bulkCreate = async (req, res) => {
       }
       await applyLoanDisbursements(db, formattedPayslips);
       await applyLoanInstallments(db, formattedPayslips);
+      await applyVacationAdvances(db, formattedPayslips);
     };
 
     // Validar todo el lote antes de borrar o insertar; nunca guardar un lote parcial.
@@ -295,6 +299,7 @@ export const update = async (req, res) => {
         throw Object.assign(new Error('No se puede eliminar el detalle médico de una boleta mediante una actualización'), { status: 409 });
       }
       guardDisbursementUpdate(latest, req.body);
+      guardVacationAdvanceUpdate(latest, req.body);
       await validateMedicalPayroll(db, [{ ...latest, ...req.body }]);
       await validateOvertimePaymentPolicy(db, [{ ...latest, ...req.body }]);
       if (changesLoanSchedule(req.body)) await revertLoanInstallments(db, [latest.id]);
@@ -385,6 +390,7 @@ export const bulkUpdate = async (req, res) => {
       const byId = new Map(latest.map(p => [p.id, p]));
       for (const patch of updates) {
         guardDisbursementUpdate(byId.get(patch.id), patch);
+        guardVacationAdvanceUpdate(byId.get(patch.id), patch);
         if (byId.get(patch.id)?.calculation_summary?.medical_subsidy && Object.hasOwn(patch, 'calculation_summary') && !patch.calculation_summary?.medical_subsidy) {
           throw Object.assign(new Error('No se puede eliminar el detalle médico de una boleta'), { status: 409 });
         }
@@ -421,6 +427,7 @@ export const remove = async (req, res) => {
     await prisma.$transaction(async db => {
       const latest = await db.payslip.findUnique({ where: { id: req.params.id } });
       if (!latest || !canAccessEmployee(req, latest.employee_id)) throw Object.assign(new Error('Acceso denegado a la boleta'), { status: 403 });
+      await releaseVacationAdvances(db, [latest]);
       await releaseLoanDisbursements(db, [latest]);
       await revertLoanInstallments(db, [req.params.id]);
       await db.payslip.delete({ where: { id: req.params.id } });

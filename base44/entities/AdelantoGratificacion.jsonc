@@ -21,11 +21,28 @@
         "Julio",
         "Diciembre"
       ],
-      "description": "Per\u00edodo de gratificaci\u00f3n al que corresponde el adelanto (Julio o Diciembre)"
+      "description": "Per\u00edodo de gratificaci\u00f3n al que corresponde el adelanto (Julio o Diciembre). Es el destino del descuento del saldo; NO es el mes de pago del adelanto."
     },
     "gratification_year": {
       "type": "integer",
       "description": "A\u00f1o de la gratificaci\u00f3n de destino"
+    },
+    "payment_period_month": {
+      "type": "integer",
+      "description": "Mes de pago del adelanto (1-12): per\u00edodo de la planilla en la que el importe se paga como ingreso. Es independiente del per\u00edodo de gratificaci\u00f3n de destino."
+    },
+    "payment_period_year": {
+      "type": "integer",
+      "description": "A\u00f1o de pago del adelanto: per\u00edodo de la planilla en la que el importe se paga como ingreso."
+    },
+    "payment_payroll_type": {
+      "type": "string",
+      "enum": [
+        "Mensual",
+        "Adicional"
+      ],
+      "default": "Mensual",
+      "description": "Tipo de planilla en la que se paga el adelanto. Evita que el mismo importe se incorpore en dos planillas del mismo mes."
     },
     "apply_to_gratification": {
       "type": "boolean",
@@ -74,7 +91,7 @@
     },
     "applied_to_payslip_id": {
       "type": "string",
-      "description": "ID de la boleta de gratificaci\u00f3n donde se aplic\u00f3 el descuento"
+      "description": "ID de la boleta que incorpor\u00f3 el importe del adelanto como ingreso. Controla duplicados entre planillas y regeneraciones; se libera solo al eliminar o recalcular esa boleta."
     },
     "reverted_by": {
       "type": "string",

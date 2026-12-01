@@ -77,7 +77,7 @@ export default function VentaVacaciones() {
     }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["ventasVacaciones"] });
-      toast.success("Venta aprobada. No genera conceptos en la boleta.");
+      toast.success("Venta aprobada. Se pagará en la planilla de su período de pago.");
     },
     onError: (error) => toast.error(error?.response?.data?.error || error?.message || "Error al aprobar"),
   });
@@ -105,7 +105,7 @@ export default function VentaVacaciones() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["ventasVacaciones"] });
-      toast.success("Venta marcada como Aplicada. El ingreso se registra en Conceptos de Planilla → Por Empleado.", { duration: 7000 });
+      toast.success("Venta marcada como Aplicada. Se paga en la planilla de su período de pago.", { duration: 7000 });
     },
     onError: (error) => toast.error(error?.response?.data?.error || error?.message || "Error al aplicar"),
   });
@@ -118,7 +118,7 @@ export default function VentaVacaciones() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["ventasVacaciones"] });
-      toast.success("Venta marcada como pagada. No genera conceptos en la boleta.");
+      toast.success("Venta marcada como pagada.");
     },
     onError: (error) => toast.error(error?.response?.data?.error || error?.message || "Error al marcar como pagada"),
   });
@@ -173,15 +173,15 @@ export default function VentaVacaciones() {
           </Button>
         </div>
 
-        {/* Alcance de las acciones: los estados no generan conceptos en la boleta */}
+        {/* Alcance de las acciones: el pago se toma de la planilla del período indicado */}
         <div className="mb-6 bg-amber-50 border border-amber-200 rounded-lg p-4">
           <div className="flex items-start gap-2">
             <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
             <div className="text-sm text-amber-900 space-y-1">
-              <p className="font-semibold">Estas acciones solo cambian el estado del registro</p>
-              <p>Registrar, aprobar, marcar como aplicada o como pagada <strong>no incorpora ingresos ni descuentos a ninguna boleta</strong>.</p>
-              <p>El ingreso se configura en <strong>Conceptos de Planilla → Por Empleado</strong>, indicando el mes del período en que corresponde pagarlo.</p>
-              <p>La columna «Pago en» es solo una referencia del período a configurar: no genera planilla por sí sola.</p>
+              <p className="font-semibold">La venta se paga sola en la planilla de su período de pago</p>
+              <p>Al generar la planilla del mes y tipo indicados en «Pago en», el importe se incorpora como ingreso con el concepto general <strong>VENTA DE VACACIONES</strong>. No hay que crear conceptos por empleado.</p>
+              <p>Se pagan los estados <strong>Pendiente, Aprobada, Aplicada y Pagada</strong>. «Rechazada» y «Revertida» no se pagan.</p>
+              <p>Cada venta entra en una sola boleta, aunque se regenere la planilla del período.</p>
             </div>
           </div>
         </div>
@@ -289,7 +289,7 @@ export default function VentaVacaciones() {
                               </>
                             )}
                             {v.status === "Aprobada" && (
-                              <Button size="sm" variant="ghost" className="text-green-600 hover:bg-green-50" onClick={() => applyMutation.mutate(v)} title="Marcar como aplicada (no genera boleta)">
+                              <Button size="sm" variant="ghost" className="text-green-600 hover:bg-green-50" onClick={() => applyMutation.mutate(v)} title="Marcar como aplicada (el pago se toma en la planilla del período de pago)">
                                 <DollarSign className="w-4 h-4" />
                               </Button>
                             )}

@@ -22,6 +22,9 @@
       "gratification_year": {
         "type": "integer"
       },
+      "payment_period_month": { "type": "integer" },
+      "payment_period_year": { "type": "integer" },
+      "payment_payroll_type": { "type": "string", "enum": ["Mensual", "Adicional"], "default": "Mensual" },
       "apply_to_gratification": {
         "type": "boolean",
         "default": true

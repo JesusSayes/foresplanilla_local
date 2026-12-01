@@ -6,13 +6,10 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   DollarSign, FileText, Calendar, Download,
-  Eye, CheckCircle, AlertCircle, Plus, Search, Lock, Settings, Edit2
+  Eye, CheckCircle, AlertCircle, Plus, Lock, Settings, Edit2
 } from "lucide-react";
 import { usePermissions } from "../components/hooks/usePermissions";
 import { format } from "date-fns";
@@ -72,6 +69,13 @@ import {
   buildDisbursementSummary,
 } from "@/lib/loanDisbursement";
 import { buildLoanConceptsForEmployee, buildCapitalIncomeConcepts } from "@/lib/loanPayrollConcepts";
+import {
+  buildAutoSourcesByEmployee,
+  buildAutoSourceIncomeConcepts,
+  buildAutoSourceSummary,
+  isAutoSourcedConcept,
+} from "@/lib/vacationAdvancePayroll";
+import PayrollFiltersCard from "@/components/payroll/PayrollFiltersCard";
 import {
   generatePayrollSummaryPDF,
 } from "@/lib/payrollPdfExport";
@@ -407,6 +411,26 @@ export default function PayrollManagement() {
     staleTime: 0,
   });
 
+  // Ventas de vacaciones y adelantos de gratificación registrados. Se consultan con
+  // datos frescos al calcular para incorporar su importe como ingreso del período.
+  const ventaVacacionesQuery = useQuery({
+    queryKey: ["ventaVacacionesPayroll"],
+    queryFn: async () => {
+      const res = await withRetry(() => entitiesAPI.VentaVacaciones.list("-created_date", 2000));
+      return Array.isArray(res) ? res : (res?.items || []);
+    },
+    staleTime: 0,
+  });
+
+  const adelantosGratificacionQuery = useQuery({
+    queryKey: ["adelantosGratificacionPayroll"],
+    queryFn: async () => {
+      const res = await withRetry(() => entitiesAPI.AdelantoGratificacion.list("-created_date", 2000));
+      return Array.isArray(res) ? res : (res?.items || []);
+    },
+    staleTime: 0,
+  });
+
   // Retenciones de Quinta Categoría aprobadas/aplicadas del ejercicio.
   // Se consultan con datos frescos al calcular la planilla para incorporar el
   // importe vigente como descuento (income_tax) en la boleta del empleado.
@@ -433,7 +457,8 @@ export default function PayrollManagement() {
     vacationsQuery.isPending || manualOvertimeQuery.isPending ||
     quintaCategoriaQuery.isPending ||
     loanInstallmentsQuery.isPending ||
-    activeLoansQuery.isPending || loansForDisbursementQuery.isPending || conceptCatalogQuery.isPending;
+    activeLoansQuery.isPending || loansForDisbursementQuery.isPending || conceptCatalogQuery.isPending ||
+    ventaVacacionesQuery.isPending || adelantosGratificacionQuery.isPending;
 
   const payrollDataError =
     employeesQuery.isError ||
@@ -444,7 +469,8 @@ export default function PayrollManagement() {
     afpsQuery.isError ||
     payrollConfigQuery.isError ||
     vacationsQuery.isError || manualOvertimeQuery.isError || quintaCategoriaQuery.isError ||
-    loanInstallmentsQuery.isError || activeLoansQuery.isError || loansForDisbursementQuery.isError || conceptCatalogQuery.isError;
+    loanInstallmentsQuery.isError || activeLoansQuery.isError || loansForDisbursementQuery.isError || conceptCatalogQuery.isError ||
+    ventaVacacionesQuery.isError || adelantosGratificacionQuery.isError;
 
   const createPayslipsMutation = useMutation({
     mutationFn: async (payslips) => {
@@ -473,6 +499,8 @@ export default function PayrollManagement() {
       queryClient.invalidateQueries({ queryKey: ["loanInstallments"] });
       queryClient.invalidateQueries({ queryKey: ["activeLoans"] });
       queryClient.invalidateQueries({ queryKey: ["loansForDisbursement"] });
+      queryClient.invalidateQueries({ queryKey: ["ventaVacacionesPayroll"] });
+      queryClient.invalidateQueries({ queryKey: ["adelantosGratificacionPayroll"] });
       queryClient.invalidateQueries({ queryKey: ["allEmployees"] });
       toast.success("Planilla generada exitosamente");
       setShowPreview(false);
@@ -622,6 +650,7 @@ export default function PayrollManagement() {
         ["allPayslips"],
         medicalIncidentsQueryKey(selectedYear),
         ["payrollConceptCatalog"],
+        ["ventaVacacionesPayroll"], ["adelantosGratificacionPayroll"],
       ];
       await Promise.all(criticalKeys.map(key => queryClient.refetchQueries({ queryKey: key, exact: true })));
 
@@ -657,6 +686,8 @@ export default function PayrollManagement() {
       const loansForDisbursementData = queryClient.getQueryData(["loansForDisbursement"]) ?? [];
       const activeLoansData = queryClient.getQueryData(["activeLoans"]) ?? [];
       const conceptCatalogData = queryClient.getQueryData(["payrollConceptCatalog"]) ?? [];
+      const ventaVacacionesData = queryClient.getQueryData(["ventaVacacionesPayroll"]) ?? [];
+      const adelantosGratificacionData = queryClient.getQueryData(["adelantosGratificacionPayroll"]) ?? [];
       const holidayRecords = queryClient.getQueryData(["payrollHolidays"]) ?? [];
       const approvedIncidents = queryClient.getQueryData(["payrollApprovedIncidents"]) ?? [];
       const allPayslipsData = queryClient.getQueryData(["allPayslips"]) ?? [];
@@ -670,6 +701,18 @@ export default function PayrollManagement() {
       // informa y no se incorpora nada.
       const { byEmployee: loanDisbursementsByEmployee, issues: disbursementConceptIssues } = buildDisbursementsByEmployee({
         loans: loansForDisbursementData,
+        payslips: allPayslipsData,
+        month: selectedMonth,
+        year: selectedYear,
+        payrollType,
+        catalog: conceptCatalogData,
+      });
+
+      // Ventas de vacaciones y adelantos de gratificación del período. Cada registro
+      // lleva el concepto general resuelto; si falta, se informa y no se incorpora.
+      const { byEmployee: autoSourcesByEmployee, issues: autoSourceIssues } = buildAutoSourcesByEmployee({
+        ventas: ventaVacacionesData,
+        adelantos: adelantosGratificacionData,
         payslips: allPayslipsData,
         month: selectedMonth,
         year: selectedYear,
@@ -868,6 +911,14 @@ export default function PayrollManagement() {
     disbursementConceptIssues.forEach(issue => {
       loanConceptIssueList.push(
         `${employeeLabelFor(issue.employee_id)}: ${issue.message} (entrega de S/ ${Number(issue.amount || 0).toFixed(2)})`
+      );
+    });
+
+    // Ventas de vacaciones o adelantos sin concepto general: se informa y no se
+    // incorpora el importe (no se inventa un código).
+    autoSourceIssues.forEach(issue => {
+      loanConceptIssueList.push(
+        `${employeeLabelFor(issue.employee_id)}: ${issue.message} (S/ ${Number(issue.amount || 0).toFixed(2)})`
       );
     });
 
@@ -1169,7 +1220,9 @@ export default function PayrollManagement() {
       const employeeFixedConcepts = buildEmployeeCostConcepts(emp);
 
       // Obtener conceptos del empleado (generales + específicos + fijos del empleado)
-      const generalConcepts = payrollConcepts.filter(c => c.employee_id === "general");
+      // Los conceptos generales de venta de vacaciones y adelanto de gratificación no
+      // se aplican como monto fijo: su importe sale del registro del período.
+      const generalConcepts = payrollConcepts.filter(c => c.employee_id === "general" && !isAutoSourcedConcept(c));
       const specificConcepts = [...payrollConcepts, ...additionalConcepts].filter(c => c.employee_id === emp.id);
       // Los conceptos fijos generados desde el contrato solo se incluyen si ningún
       // concepto configurado cubre ya ese costo (evita pagar dos veces el mismo bono).
@@ -1297,6 +1350,17 @@ export default function PayrollManagement() {
       const capitalIds = new Set(empLoanDisbursements.map(i => i.concept_id));
       conceptsForCalc = conceptsForCalc.filter(c => c.concept_function !== 'prestamo_entrega' && !capitalIds.has(c.id));
       if (capitalConcepts.length > 0) conceptsForCalc = [...conceptsForCalc, ...capitalConcepts];
+
+      // ── Venta de vacaciones y adelanto de gratificación del período ──
+      // Ingresos de la boleta con el concepto general del catálogo. No se crean
+      // conceptos por empleado: basta con registrar la venta o el adelanto.
+      const empAutoSources = payrollType === "Quincenal" ? [] : (autoSourcesByEmployee[emp.id] || []);
+      const autoSourceConcepts = buildAutoSourceIncomeConcepts({
+        employeeId: emp.id,
+        entries: empAutoSources,
+        payrollType,
+      });
+      if (autoSourceConcepts.length > 0) conceptsForCalc = [...conceptsForCalc, ...autoSourceConcepts];
 
       // Calcular descuentos por asistencia (solo para planillas NO quincenales).
       // `attendanceForDiscounts` (asistencia del período sin los días cubiertos por
@@ -1648,13 +1712,22 @@ export default function PayrollManagement() {
         net_pay: adjustedNetPay,
         payment_date: `${selectedYear}-${String(selectedMonth).padStart(2,'0')}-${payrollType === "Quincenal" ? "15" : "30"}`,
         status: "Calculada",
-        calculation_summary: empLoanDisbursements.length > 0
+        calculation_summary: (empLoanDisbursements.length > 0 || empAutoSources.length > 0)
           ? {
               ...result.summary,
-              loan_disbursement: buildDisbursementSummary(empLoanDisbursements, {
-                includedInNet: true,
-                paidAmount: disbursementPaidAmount,
-              }),
+              ...(empLoanDisbursements.length > 0
+                ? {
+                    loan_disbursement: buildDisbursementSummary(empLoanDisbursements, {
+                      includedInNet: true,
+                      paidAmount: disbursementPaidAmount,
+                    }),
+                  }
+                : {}),
+              // Copia de la venta de vacaciones y del adelanto de gratificación
+              // incorporados: vista previa, boleta, reportes y exportaciones leen de aquí.
+              ...(empAutoSources.length > 0
+                ? { vacation_advance: buildAutoSourceSummary(empAutoSources) }
+                : {}),
             }
           : result.summary,
         calculation_log: result.calculationLog,
@@ -1685,7 +1758,7 @@ export default function PayrollManagement() {
       setLoanConceptIssues(loanConceptIssueList);
       if (loanConceptIssueList.length > 0) {
         toast.error(
-          `⚠️ ${loanConceptIssueList.length} operación(es) de préstamo sin concepto asociado: ${loanConceptIssueList.slice(0, 3).join(" | ")}`,
+          `⚠️ ${loanConceptIssueList.length} operación(es) sin concepto asociado: ${loanConceptIssueList.slice(0, 3).join(" | ")}`,
           { duration: 25000 }
         );
       }
@@ -1966,93 +2039,25 @@ export default function PayrollManagement() {
         </div>
 
         {/* ── Barra de filtros / generación (ancho completo) ── */}
-        <Card className="border-0 shadow-lg mb-6">
-          <CardContent className="p-5">
-            <div className="flex flex-wrap items-end gap-4">
-              {/* Tipo de Planilla */}
-              <div className="flex-1 min-w-[160px]">
-                <Label className="text-xs font-semibold text-slate-600 mb-1 block">Tipo de Planilla</Label>
-                <Select value={payrollType} onValueChange={(v) => { setPayrollType(v); setShowPreview(false); setPreviewData([]); }}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Quincenal">Quincenal (Adelanto)</SelectItem>
-                    <SelectItem value="Mensual">Mensual (Final)</SelectItem>
-                    <SelectItem value="Adicional">Adicional (Extraordinaria)</SelectItem>
-                    <SelectItem value="SNP">SNP (Servicios No Personales)</SelectItem>
-                  </SelectContent>
-                </Select>
-                {payrollType === "Quincenal" && (
-                  <p className="text-xs text-amber-600 mt-1">
-                    {payrollConfig?.quincenal_percentage ?? 40}% del sueldo base · Hasta el día {payrollConfig?.quincenal_cutoff_day ?? 7}
-                  </p>
-                )}
-                {payrollType === "Mensual" && (
-                  <p className="text-xs text-blue-600 mt-1">Se descontará el adelanto quincenal si existe</p>
-                )}
-              </div>
-
-              {/* Mes */}
-              <div className="min-w-[130px]">
-                <Label className="text-xs font-semibold text-slate-600 mb-1 block">Mes</Label>
-                <Select value={String(selectedMonth)} onValueChange={(v) => { const m = parseInt(v); setSelectedMonth(m); setShowPreview(false); setPreviewData([]); queryClient.invalidateQueries({ queryKey: ["payslips", m, selectedYear] }); }}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {Array.from({ length: 12 }, (_, i) => (
-                      <SelectItem key={i + 1} value={String(i + 1)}>
-                        {format(new Date(2024, i), 'MMMM', { locale: es })}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Año */}
-              <div className="min-w-[100px]">
-                <Label className="text-xs font-semibold text-slate-600 mb-1 block">Año</Label>
-                <Select value={String(selectedYear)} onValueChange={(v) => { const y = parseInt(v); setSelectedYear(y); setShowPreview(false); setPreviewData([]); queryClient.invalidateQueries({ queryKey: ["payslips", selectedMonth, y] }); }}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {[2023, 2024, 2025, 2026].map(year => (
-                      <SelectItem key={year} value={String(year)}>{year}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Departamento */}
-              <div className="min-w-[150px]">
-                <Label className="text-xs font-semibold text-slate-600 mb-1 block">Departamento</Label>
-                <Select value={departmentFilter} onValueChange={(v) => { setDepartmentFilter(v); setShowPreview(false); setPreviewData([]); }}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Todos</SelectItem>
-                    {departments.map(dept => (
-                      <SelectItem key={dept} value={dept}>{dept}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Buscar Empleado */}
-              <div className="flex-1 min-w-[180px]">
-                <Label className="text-xs font-semibold text-slate-600 mb-1 block">Buscar Empleado</Label>
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400 w-4 h-4" />
-                  <Input placeholder="Nombre o código..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="pl-9" />
-                </div>
-              </div>
-
-              {/* Vista Previa */}
-              {canCreate && (
-                <div className="flex items-end">
-                  <Button onClick={() => handleOpenPeriodModal('preview')} className="bg-indigo-600 hover:bg-indigo-700 whitespace-nowrap" disabled={payrollDataLoading || isCalculating}>
-                    <Eye className="w-4 h-4 mr-2" />{isCalculating ? "Calculando..." : "Vista Previa"}
-                  </Button>
-                </div>
-              )}
-            </div>
-          </CardContent>
-        </Card>
+        <PayrollFiltersCard
+          payrollType={payrollType}
+          onPayrollTypeChange={(v) => { setPayrollType(v); setShowPreview(false); setPreviewData([]); }}
+          selectedMonth={selectedMonth}
+          onMonthChange={(m) => { setSelectedMonth(m); setShowPreview(false); setPreviewData([]); queryClient.invalidateQueries({ queryKey: ["payslips", m, selectedYear] }); }}
+          selectedYear={selectedYear}
+          onYearChange={(y) => { setSelectedYear(y); setShowPreview(false); setPreviewData([]); queryClient.invalidateQueries({ queryKey: ["payslips", selectedMonth, y] }); }}
+          departmentFilter={departmentFilter}
+          onDepartmentChange={(v) => { setDepartmentFilter(v); setShowPreview(false); setPreviewData([]); }}
+          departments={departments}
+          searchTerm={searchTerm}
+          onSearchChange={setSearchTerm}
+          canCreate={canCreate}
+          onPreview={() => handleOpenPeriodModal('preview')}
+          isCalculating={isCalculating}
+          payrollDataLoading={payrollDataLoading}
+          quincenalPercentage={payrollConfig?.quincenal_percentage ?? 40}
+          quincenalCutoffDay={payrollConfig?.quincenal_cutoff_day ?? 7}
+        />
 
         <Toaster />
         {calculationError && (

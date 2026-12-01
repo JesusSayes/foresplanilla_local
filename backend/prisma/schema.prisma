@@ -603,6 +603,9 @@ model payroll_concept {
   created_by               String?
   is_sample                Boolean?
   system_logic_type        String?   @default("")
+  concept_function         String?
+  is_active                Boolean   @default(true)
+  affects_pension_base     Boolean?
 }
 
 model payslip {
@@ -659,6 +662,8 @@ model payslip {
   digital_signature_date     DateTime? @db.Timestamp(6)
   early_departure_discount   Decimal?  @default(0) @db.Decimal(18, 2)
   loan_disbursement          Decimal   @default(0) @db.Decimal(18, 2)
+  disbursement_paid_amount   Decimal   @default(0) @db.Decimal(18, 2)
+  pending_payment_amount     Decimal?  @db.Decimal(18, 2)
 }
 
 model payslip_template {
@@ -1041,6 +1046,9 @@ model loan {
   disbursement_medium         String?
   disbursement_entity         String?
   disbursement_reference      String?
+  disbursement_concept_id     String?
+  installment_concept_id      String?
+  purchase_concept_id         String?
 }
 
 model loaninstallment {
@@ -1060,15 +1068,18 @@ model loaninstallment {
 }
 
 model loantype {
-  name          String?
-  description   String?
-  is_active     Boolean?
-  id            String    @id @db.VarChar(255)
-  created_date  DateTime? @db.Timestamp(6)
-  updated_date  DateTime? @db.Timestamp(6)
-  created_by_id String?
-  created_by    String?
-  is_sample     Boolean?
+  name                    String?
+  description             String?
+  is_active               Boolean?
+  id                      String    @id @db.VarChar(255)
+  created_date            DateTime? @db.Timestamp(6)
+  updated_date            DateTime? @db.Timestamp(6)
+  created_by_id           String?
+  created_by              String?
+  is_sample               Boolean?
+  disbursement_concept_id String?
+  installment_concept_id  String?
+  purchase_concept_id     String?
 }
 
 model reportconfiguration {
@@ -1459,6 +1470,9 @@ model adelantogratificacion {
   reason                 String?
   notes                  String?
   created_by             String?
+  payment_period_month   Int?
+  payment_period_year    Int?
+  payment_payroll_type   String?   @default("Mensual")
 
   @@index([employee_id], map: "adelantogratificacion_employee_idx")
 }
