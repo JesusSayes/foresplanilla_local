@@ -1649,14 +1649,14 @@ export default function PayrollConcepts() {
       {/* Form Modal */}
       {showForm && (
         <div 
-          className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4 overflow-y-auto"
+          className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-start sm:items-center justify-center z-50 p-3 sm:p-4 overflow-y-auto"
           onClick={resetForm}
         >
           <Card 
-            className="max-w-lg w-full my-4"
+            className="max-w-lg w-full flex flex-col overflow-hidden max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <CardHeader className="border-b sticky top-0 bg-white z-10">
+            <CardHeader className="border-b bg-white shrink-0">
               <div className="flex items-center justify-between">
                 <CardTitle className="text-xl font-bold">
                   {editingConcept ? "Editar Concepto" : "Agregar Concepto"}
@@ -1664,7 +1664,7 @@ export default function PayrollConcepts() {
                 <Button variant="ghost" size="icon" onClick={resetForm}>✕</Button>
               </div>
             </CardHeader>
-            <CardContent className="p-6 space-y-4">
+            <CardContent className="p-4 sm:p-6 space-y-4 flex-1 overflow-y-auto">
               <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
                 <p className="text-sm text-amber-800">
                   {activeTab === "general" 
@@ -1691,7 +1691,7 @@ export default function PayrollConcepts() {
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <Label>Mes del Período *</Label>
                   <Select
@@ -1731,7 +1731,7 @@ export default function PayrollConcepts() {
                 El período se guarda con el concepto y se conserva al editar un registro histórico.
               </p>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <Label>Tipo de Concepto *</Label>
                   <Select value={formData.concept_type} onValueChange={(v) => { setFormData({...formData, concept_type: v}); setFormErrors(e => ({...e, concept_type: undefined})); }}>
@@ -1782,7 +1782,7 @@ export default function PayrollConcepts() {
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <Label>Nombre del Concepto *</Label>
                   <Input
@@ -1815,7 +1815,7 @@ export default function PayrollConcepts() {
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <Label>Función del concepto</Label>
                   <Select
