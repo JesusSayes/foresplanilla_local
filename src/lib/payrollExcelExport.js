@@ -43,6 +43,14 @@ export const exportPayslipsToExcel = (payslipsData, allEmployees = [], filename,
     const med = p.calculation_summary?.medical_subsidy || {};
     // Desglose de pago de horas extras al 25% y 35% (si está disponible en el breakdown)
     const hePay = getOvertimePaySplit(p);
+    // Venta de vacaciones y adelanto de gratificación incorporados a la boleta
+    // (misma instantánea guardada en calculation_summary.vacation_advance).
+    const autoSourceItems = p.calculation_summary?.vacation_advance?.items || [];
+    const sumAutoSource = (type) => roundMoney(
+      autoSourceItems
+        .filter(it => it.source_type === type)
+        .reduce((sum, it) => sum + safeNum(it.amount), 0)
+    );
     return {
       "N°": idx + 1,
       "Tipo Doc": emp?.document_type || "",
@@ -68,6 +76,8 @@ export const exportPayslipsToExcel = (payslipsData, allEmployees = [], filename,
       "Costo Movilidad": safeNum(p.transport_cost_amount ?? getCostFromSummary(p, "transport_cost", ["movilidad", "costo movilidad"])),
       "Bonificaciones": safeNum(p.bonuses),
       "Asignación familiar": safeNum(p.family_allowance),
+      "Venta Vacaciones": sumAutoSource("venta_vacaciones"),
+      "Adelanto Gratificación": sumAutoSource("adelanto_gratificacion"),
       "HE 25%": safeNum(p.overtime_hours_25),
       "HE 35%": safeNum(p.overtime_hours_35),
       "Horas Extra": safeNum(p.overtime_hours),

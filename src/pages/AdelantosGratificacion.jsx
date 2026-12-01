@@ -79,7 +79,7 @@ export default function AdelantosGratificacion() {
     }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["adelantosGratificacion"] });
-      toast.success("Adelanto aprobado. No genera conceptos en la boleta.");
+      toast.success("Adelanto aprobado. Se pagará en la planilla de su mes de pago.");
     },
     onError: (error) => toast.error(error?.message || "Error al aprobar"),
   });
@@ -94,7 +94,7 @@ export default function AdelantosGratificacion() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["adelantosGratificacion"] });
-      toast.success("Adelanto marcado como Aplicado: el saldo se descuenta de la gratificación. No genera boleta.", { duration: 7000 });
+      toast.success("Adelanto marcado como Aplicado: el saldo se descuenta de la gratificación. Se paga en la planilla de su mes de pago.", { duration: 7000 });
     },
     onError: (error) => toast.error(error?.message || "Error al aplicar"),
   });
@@ -108,7 +108,7 @@ export default function AdelantosGratificacion() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["adelantosGratificacion"] });
-      toast.success("Adelanto marcado como pagado. No genera conceptos en la boleta.");
+      toast.success("Adelanto marcado como pagado.");
     },
     onError: (error) => toast.error(error?.message || "Error al marcar como pagado"),
   });
@@ -169,11 +169,10 @@ export default function AdelantosGratificacion() {
           <div className="flex items-start gap-2">
             <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
             <div className="text-sm text-amber-900 space-y-1">
-              <p className="font-semibold">Estas acciones solo cambian el estado del registro</p>
-              <p>Registrar, aprobar, aplicar o marcar como pagado <strong>no incorpora ingresos ni descuentos a ninguna boleta</strong>.</p>
-              <p>El ingreso del adelanto se configura en <strong>Conceptos de Planilla → Por Empleado</strong>, con el mes del período en que se paga.</p>
-              <p>El período de gratificación destino (Julio o Diciembre) <strong>no es</strong> el mes del ingreso del adelanto.</p>
-              <p>«Aplicado» significa que el adelanto se descuenta de la gratificación y puede dejar el saldo pendiente en cero.</p>
+              <p className="font-semibold">El adelanto se paga solo en la planilla de su mes de pago</p>
+              <p>Al generar la planilla del mes y tipo indicados en «Pago en», el importe se incorpora como ingreso con el concepto general <strong>ADELANTO DE GRATIFICACIÓN</strong>. No hay que crear conceptos por empleado.</p>
+              <p>El período de gratificación destino (Julio o Diciembre) solo define de qué gratificación se descuenta el saldo: <strong>no es</strong> el mes de pago.</p>
+              <p>Se pagan los estados <strong>Pendiente, Aprobado, Aplicado y Pagado</strong>. «Revertido» no se paga. Cada adelanto entra en una sola boleta.</p>
             </div>
           </div>
         </div>
@@ -238,6 +237,7 @@ export default function AdelantosGratificacion() {
                     <th className="text-right p-3 text-xs font-semibold text-slate-600">Monto</th>
                     <th className="text-center p-3 text-xs font-semibold text-slate-600">Fecha</th>
                     <th className="text-center p-3 text-xs font-semibold text-slate-600">Gratif. Destino</th>
+                    <th className="text-center p-3 text-xs font-semibold text-slate-600">Pago en</th>
                     <th className="text-center p-3 text-xs font-semibold text-slate-600">Descuento</th>
                     <th className="text-center p-3 text-xs font-semibold text-slate-600">Saldo</th>
                     <th className="text-center p-3 text-xs font-semibold text-slate-600">Estado</th>
@@ -246,7 +246,7 @@ export default function AdelantosGratificacion() {
                 </thead>
                 <tbody>
                   {filteredAdelantos.length === 0 ? (
-                    <tr><td colSpan={8} className="text-center py-12 text-slate-500">
+                    <tr><td colSpan={9} className="text-center py-12 text-slate-500">
                       <AlertCircle className="w-10 h-10 text-slate-300 mx-auto mb-2" />
                       No hay adelantos registrados
                     </td></tr>
@@ -257,6 +257,11 @@ export default function AdelantosGratificacion() {
                         <td className="p-3 text-right font-mono font-semibold">{formatMoney(a.amount)}</td>
                         <td className="p-3 text-center text-xs">{a.advance_date?.split("T")[0]}</td>
                         <td className="p-3 text-center">{a.gratification_period} {a.gratification_year}</td>
+                        <td className="p-3 text-center text-xs">
+                          {a.payment_period_month && a.payment_period_year
+                            ? <span>{a.payment_period_month}/{a.payment_period_year} · {a.payment_payroll_type || "Mensual"}</span>
+                            : <span className="text-amber-600 font-medium">Sin mes de pago</span>}
+                        </td>
                         <td className="p-3 text-center">
                           {a.apply_to_gratification
                             ? <Badge className="bg-blue-100 text-blue-700">Sí</Badge>
@@ -285,7 +290,7 @@ export default function AdelantosGratificacion() {
                               </>
                             )}
                             {a.status === "Aprobado" && a.apply_to_gratification && (
-                              <Button size="sm" variant="ghost" className="text-green-600 hover:bg-green-50" onClick={() => applyMutation.mutate(a)} title="Marcar como aplicado (descuenta el saldo de la gratificación; no genera boleta)">
+                              <Button size="sm" variant="ghost" className="text-green-600 hover:bg-green-50" onClick={() => applyMutation.mutate(a)} title="Marcar como aplicado (descuenta el saldo de la gratificación; el pago se toma en la planilla del mes de pago)">
                                 <DollarSign className="w-4 h-4" />
                               </Button>
                             )}

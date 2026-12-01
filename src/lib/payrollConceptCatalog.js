@@ -68,6 +68,16 @@ export const CONCEPT_FUNCTIONS = {
     concept_type: "Aportación",
     missingLabel: "el concepto de aporte del empleador",
   },
+  venta_vacaciones: {
+    label: "Venta de vacaciones",
+    concept_type: "Ingreso",
+    missingLabel: "el concepto general de venta de vacaciones",
+  },
+  adelanto_gratificacion: {
+    label: "Adelanto de gratificación",
+    concept_type: "Ingreso",
+    missingLabel: "el concepto general de adelanto de gratificación",
+  },
   otro: {
     label: "Otro",
     concept_type: "",

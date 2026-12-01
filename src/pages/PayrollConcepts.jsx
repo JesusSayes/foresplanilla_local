@@ -18,6 +18,8 @@ import { SYSTEM_LOGIC_TYPES } from "../components/payroll/PayrollCalculator";
 import AvailableConceptsColumn from "@/components/payroll/AvailableConceptsColumn";
 import { isPensionConcept } from "@/lib/pensionConcepts";
 import { CONCEPT_FUNCTIONS, validateConceptDeclaration, isEmployerDefinedCode } from "@/lib/payrollConceptCatalog";
+import { isAutoSourcedConcept } from "@/lib/vacationAdvancePayroll";
+import AutoConceptsCard from "@/components/payroll/AutoConceptsCard";
 
 // Meses del período del concepto (month/year)
 const PERIOD_MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
@@ -325,7 +327,7 @@ export default function PayrollConcepts() {
       
       // Filtrar conceptos a eliminar (todos excepto AFP y ONP automáticos)
       const conceptsToDelete = allConcepts.filter(c => 
-        !c.concept_name.includes("AFP - ") && c.concept_name !== "ONP"
+        !c.concept_name.includes("AFP - ") && c.concept_name !== "ONP" && !isAutoSourcedConcept(c)
       );
       
       for (const concept of conceptsToDelete) {
@@ -867,6 +869,8 @@ export default function PayrollConcepts() {
             </Button>
           </div>
         </div>
+
+        <AutoConceptsCard catalog={payrollConcepts} />
 
         {/* Stats */}
         <div className="flex flex-wrap gap-4 mb-6">

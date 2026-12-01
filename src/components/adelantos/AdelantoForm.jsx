@@ -8,6 +8,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { format } from "date-fns";
 import EmployeeSearchSelect from "@/components/employees/EmployeeSearchSelect";
 
+const MESES = [
+  "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+  "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+];
+
 export default function AdelantoForm({ initialData, employees, onSave, onCancel }) {
   const [formData, setFormData] = useState({
     employee_id: "",
@@ -15,6 +20,9 @@ export default function AdelantoForm({ initialData, employees, onSave, onCancel 
     advance_date: format(new Date(), "yyyy-MM-dd"),
     gratification_period: "Julio",
     gratification_year: new Date().getFullYear(),
+    payment_period_month: new Date().getMonth() + 1,
+    payment_period_year: new Date().getFullYear(),
+    payment_payroll_type: "Mensual",
     apply_to_gratification: true,
     reason: "",
     notes: "",
@@ -28,6 +36,9 @@ export default function AdelantoForm({ initialData, employees, onSave, onCancel 
         advance_date: initialData.advance_date ? initialData.advance_date.split("T")[0] : format(new Date(), "yyyy-MM-dd"),
         gratification_period: initialData.gratification_period || "Julio",
         gratification_year: initialData.gratification_year || new Date().getFullYear(),
+        payment_period_month: initialData.payment_period_month || new Date().getMonth() + 1,
+        payment_period_year: initialData.payment_period_year || new Date().getFullYear(),
+        payment_payroll_type: initialData.payment_payroll_type || "Mensual",
         apply_to_gratification: initialData.apply_to_gratification ?? true,
         reason: initialData.reason || "",
         notes: initialData.notes || "",
@@ -41,6 +52,8 @@ export default function AdelantoForm({ initialData, employees, onSave, onCancel 
       ...formData,
       amount: Number(formData.amount),
       gratification_year: Number(formData.gratification_year),
+      payment_period_month: Number(formData.payment_period_month),
+      payment_period_year: Number(formData.payment_period_year),
     });
   };
 
@@ -109,6 +122,51 @@ export default function AdelantoForm({ initialData, employees, onSave, onCancel 
                 onChange={(e) => setFormData({ ...formData, gratification_year: e.target.value })}
               />
             </div>
+          </div>
+
+          <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg space-y-3">
+            <p className="text-sm font-semibold text-emerald-800">Pago en planilla</p>
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <Label className="text-xs text-emerald-900">Mes de Pago *</Label>
+                <Select
+                  value={String(formData.payment_period_month)}
+                  onValueChange={(v) => setFormData({ ...formData, payment_period_month: Number(v) })}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {MESES.map((nombre, idx) => (
+                      <SelectItem key={nombre} value={String(idx + 1)}>{nombre}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label className="text-xs text-emerald-900">Año de Pago *</Label>
+                <Input
+                  type="number"
+                  value={formData.payment_period_year}
+                  onChange={(e) => setFormData({ ...formData, payment_period_year: e.target.value })}
+                />
+              </div>
+              <div>
+                <Label className="text-xs text-emerald-900">Planilla</Label>
+                <Select
+                  value={formData.payment_payroll_type}
+                  onValueChange={(v) => setFormData({ ...formData, payment_payroll_type: v })}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Mensual">Mensual</SelectItem>
+                    <SelectItem value="Adicional">Adicional</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <p className="text-xs text-emerald-700">
+              El importe se paga como ingreso en la planilla de este mes, sin configurar conceptos por empleado.
+              El período de gratificación de destino solo define de qué gratificación se descuenta el saldo.
+            </p>
           </div>
 
           <div className="flex items-center gap-2 p-3 bg-indigo-50 rounded-lg">

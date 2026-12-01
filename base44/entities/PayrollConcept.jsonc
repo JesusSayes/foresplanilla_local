@@ -53,10 +53,12 @@
         "compra_cuota",
         "aporte_trabajador",
         "aporte_empleador",
+        "venta_vacaciones",
+        "adelanto_gratificacion",
         "otro"
       ],
       "default": "",
-      "description": "Funci\u00f3n del concepto en el sistema, independiente del c\u00f3digo y de su descripci\u00f3n. Permite validar qu\u00e9 concepto puede asociarse a cada operaci\u00f3n (entrega de pr\u00e9stamo, cuota de pr\u00e9stamo, descuento por compra). Vac\u00edo en los conceptos existentes: no se completa autom\u00e1ticamente."
+      "description": "Funci\u00f3n del concepto en el sistema, independiente del c\u00f3digo y de su descripci\u00f3n. Permite validar qu\u00e9 concepto puede asociarse a cada operaci\u00f3n (entrega de pr\u00e9stamo, cuota de pr\u00e9stamo, descuento por compra, venta de vacaciones, adelanto de gratificaci\u00f3n). Vac\u00edo en los conceptos existentes: no se completa autom\u00e1ticamente. Las funciones venta_vacaciones y adelanto_gratificacion identifican los conceptos GENERALES cuyo importe se toma del registro de venta de vacaciones o del adelanto de gratificaci\u00f3n del per\u00edodo; esos conceptos no se aplican como monto fijo."
     },
     "is_active": {
       "type": "boolean",
