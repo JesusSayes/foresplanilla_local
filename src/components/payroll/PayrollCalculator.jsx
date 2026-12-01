@@ -763,6 +763,16 @@ export class PayrollCalculator {
       return false;
     }
 
+    // REGLA: venta de vacaciones y adelanto de gratificación solo existen en la
+    // boleta del empleado que tiene el registro del período. Nunca se aplican como
+    // concepto general fijo (monto 0) a todos los empleados.
+    if (
+      (concept.concept_function === "venta_vacaciones" || concept.concept_function === "adelanto_gratificacion") &&
+      !(Number(concept.amount) > 0)
+    ) {
+      return false;
+    }
+
     // REGLA: Verificar applies_to_payroll_types si está configurado en el concepto
     if (concept.applies_to_payroll_types && concept.applies_to_payroll_types.length > 0) {
       if (!concept.applies_to_payroll_types.includes(this.payrollType)) {
