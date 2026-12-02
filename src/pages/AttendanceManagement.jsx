@@ -22,7 +22,7 @@ import { createPageUrl } from "@/utils";
 import { todayLima, todayDateLima, parseDateLima, dateToStringLima } from "@/lib/dateUtils";
 import { toast } from "sonner";
 import { usePermissions } from "../components/hooks/usePermissions";
-import { calcEffectiveMetrics, toMin as attToMin, getSegmentClockTimes, getAdditionalMinutes, getPreShiftMinutes, getEffectiveLateMinutes, getEffectiveOvertime } from "@/lib/attendanceMetrics";
+import { calcEffectiveMetrics, toMin as attToMin, getSegmentClockTimes, getAdditionalMinutes, getPreShiftMinutes, getEffectiveLateMinutes, getEffectiveOvertime, getNetOvertimeHours } from "@/lib/attendanceMetrics";
 import { syncOvertimeAlert, syncOvertimeAlertsBatch } from "@/lib/overtimeAlertSync";
 import { generateOvertimeAlertsForAllRecords } from "@/lib/overtimeAlertGenerator";
 import { useLoading } from "@/lib/loadingContext";
@@ -1127,7 +1127,7 @@ export default function AttendanceManagement() {
     // Aplicar formato hora (hh:mm) a las columnas de horas
     const range = XLSX.utils.decode_range(ws['!ref']);
     const timeCols = ['Entrada', 'Salida', 'Horas Marcadas',
-      'Horas Efectivas (marcadas+justificadas)', 'HE 25%', 'HE 35%', 'Horas Justificadas'];
+      'Horas Efectivas (marcadas+justificadas)', 'HE 25%', 'HE 35%', 'HE 100%', 'Horas Justificadas'];
     const timeColIndexes = [];
     for (let c = range.s.c; c <= range.e.c; c++) {
       const headerCell = ws[XLSX.utils.encode_cell({ r: 0, c })];
@@ -1158,7 +1158,7 @@ export default function AttendanceManagement() {
     const printWindow = window.open('', '_blank');
     if (!printWindow) { toast.error('Por favor, permite las ventanas emergentes para imprimir'); return; }
     const filterText = attendanceFilter === "all" ? "Todos los empleados" : attendanceFilter === "sin_entrada" ? "Sin marcar entrada" : attendanceFilter === "sin_salida" ? "Sin marcar salida" : "Con tardanza";
-    const printContent = `<!DOCTYPE html><html><head><title>Reporte de Asistencia</title><style>body{font-family:Arial,sans-serif;padding:20px;font-size:12px}.header{text-align:center;margin-bottom:30px;border-bottom:2px solid #333;padding-bottom:15px}.header h1{margin:5px 0;font-size:24px}.header p{margin:3px 0;color:#666}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{border:1px solid #ddd;padding:8px;text-align:left}th{background-color:#4f46e5;color:white;font-weight:bold}tr:nth-child(even){background-color:#f9fafb}.late{color:#ea580c;font-weight:bold}.absent{color:#dc2626;font-weight:bold}.complete{color:#16a34a;font-weight:bold}.footer{margin-top:30px;text-align:center;font-size:11px;color:#666}@media print{body{margin:0}.no-print{display:none}}</style></head><body><div class="header"><h1>Reporte de Asistencia</h1><p><strong>Fecha:</strong> ${format(parseDateLima(dateToStringLima(selectedDate)), "dd 'de' MMMM, yyyy", { locale: es })}</p><p><strong>Filtro aplicado:</strong> ${filterText}</p><p><strong>Total de empleados:</strong> ${employeesWithRecords.length}</p></div><table><thead><tr><th>DNI</th><th>Empleado</th><th>Cargo</th><th>Departamento</th><th>Entrada</th><th>Salida</th><th>Horas</th><th>Tardanza</th><th>HE 25%</th><th>HE 35%</th><th>Estado</th></tr></thead><tbody>${employeesWithRecords.map(emp => { const rowDate = emp.displayDate || format(selectedDate, 'yyyy-MM-dd'); const ct = getSegmentClockTimes(emp.record); const pm = getRowMetrics(emp, rowDate); const pwh = Math.round(pm.rawWorkedHours * 60) / 60; const paLate = applyLateTolerance(pm.remainingLateMinutes, pm.toleranceMinutes); const pca = getCompensationAdjustments(emp.id, rowDate); const pnc = enableTardinessCompensation && emp.record?.tardiness_compensation_status === 'Activa' ? (emp.record.tardiness_compensation_minutes || 0) : 0; const pLate = Math.max(0, paLate - pca.approvedLateMin - pnc); let pOT = pca.pendingOTHours; let p25 = emp.record?.overtime_hours_25 ?? 0; let p35 = emp.record?.overtime_hours_35 ?? 0; if (pOT > 0 && p25 > 0) { const d = Math.min(p25, pOT); p25 -= d; pOT -= d; } if (pOT > 0 && p35 > 0) { const d = Math.min(p35, pOT); p35 -= d; pOT -= d; } return `<tr><td>${emp.document_number}</td><td>${emp.first_name} ${emp.last_name}</td><td>${emp.position}</td><td>${emp.department_name}</td><td>${ct.firstClockIn || '--:--'}</td><td>${ct.lastClockOut || '--:--'}</td><td>${pwh.toFixed(2)}h</td><td class="${pLate > 0 ? 'late' : ''}">${pLate} min</td><td>${p25.toFixed(2)}h</td><td>${p35.toFixed(2)}h</td><td class="${emp.record?.status === 'Completo' ? 'complete' : emp.record?.status === 'Ausente' ? 'absent' : ''}">${emp.record?.status || 'Sin marcar'}</td></tr>`; }).join('')}</tbody></table><div class="footer"><p>Generado el ${format(new Date(), "dd/MM/yyyy 'a las' HH:mm")} - Sistema de Recursos Humanos</p></div><script>window.onload=function(){window.print()}</script></body></html>`;
+    const printContent = `<!DOCTYPE html><html><head><title>Reporte de Asistencia</title><style>body{font-family:Arial,sans-serif;padding:20px;font-size:12px}.header{text-align:center;margin-bottom:30px;border-bottom:2px solid #333;padding-bottom:15px}.header h1{margin:5px 0;font-size:24px}.header p{margin:3px 0;color:#666}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{border:1px solid #ddd;padding:8px;text-align:left}th{background-color:#4f46e5;color:white;font-weight:bold}tr:nth-child(even){background-color:#f9fafb}.late{color:#ea580c;font-weight:bold}.absent{color:#dc2626;font-weight:bold}.complete{color:#16a34a;font-weight:bold}.footer{margin-top:30px;text-align:center;font-size:11px;color:#666}@media print{body{margin:0}.no-print{display:none}}</style></head><body><div class="header"><h1>Reporte de Asistencia</h1><p><strong>Fecha:</strong> ${format(parseDateLima(dateToStringLima(selectedDate)), "dd 'de' MMMM, yyyy", { locale: es })}</p><p><strong>Filtro aplicado:</strong> ${filterText}</p><p><strong>Total de empleados:</strong> ${employeesWithRecords.length}</p></div><table><thead><tr><th>DNI</th><th>Empleado</th><th>Cargo</th><th>Departamento</th><th>Entrada</th><th>Salida</th><th>Horas</th><th>Tardanza</th><th>HE 25%</th><th>HE 35%</th><th>HE 100%</th><th>Estado</th></tr></thead><tbody>${employeesWithRecords.map(emp => { const rowDate = emp.displayDate || format(selectedDate, 'yyyy-MM-dd'); const ct = getSegmentClockTimes(emp.record); const pm = getRowMetrics(emp, rowDate); const pwh = Math.round(pm.rawWorkedHours * 60) / 60; const paLate = applyLateTolerance(pm.remainingLateMinutes, pm.toleranceMinutes); const pca = getCompensationAdjustments(emp.id, rowDate); const pnc = enableTardinessCompensation && emp.record?.tardiness_compensation_status === 'Activa' ? (emp.record.tardiness_compensation_minutes || 0) : 0; const pLate = Math.max(0, paLate - pca.approvedLateMin - pnc); let pOT = pca.pendingOTHours; let p25 = emp.record?.overtime_hours_25 ?? 0; let p35 = emp.record?.overtime_hours_35 ?? 0; let p100 = emp.record?.overtime_hours_100 ?? 0; if (pOT > 0 && p25 > 0) { const d = Math.min(p25, pOT); p25 -= d; pOT -= d; } if (pOT > 0 && p35 > 0) { const d = Math.min(p35, pOT); p35 -= d; pOT -= d; } if (pOT > 0 && p100 > 0) { const d = Math.min(p100, pOT); p100 -= d; pOT -= d; } return `<tr><td>${emp.document_number}</td><td>${emp.first_name} ${emp.last_name}</td><td>${emp.position}</td><td>${emp.department_name}</td><td>${ct.firstClockIn || '--:--'}</td><td>${ct.lastClockOut || '--:--'}</td><td>${pwh.toFixed(2)}h</td><td class="${pLate > 0 ? 'late' : ''}">${pLate} min</td><td>${p25.toFixed(2)}h</td><td>${p35.toFixed(2)}h</td><td>${p100.toFixed(2)}h</td><td class="${emp.record?.status === 'Completo' ? 'complete' : emp.record?.status === 'Ausente' ? 'absent' : ''}">${emp.record?.status || 'Sin marcar'}</td></tr>`; }).join('')}</tbody></table><div class="footer"><p>Generado el ${format(new Date(), "dd/MM/yyyy 'a las' HH:mm")} - Sistema de Recursos Humanos</p></div><script>window.onload=function(){window.print()}</script></body></html>`;
     printWindow.document.write(printContent);
     printWindow.document.close();
   };
@@ -1588,6 +1588,7 @@ export default function AttendanceManagement() {
                         <col style={{width: "60px"}} />
                         <col style={{width: "54px"}} />
                         <col style={{width: "54px"}} />
+                        <col style={{width: "58px"}} />
                         <col style={{width: "200px"}} />
                       </colgroup>
                       <thead>
@@ -1603,6 +1604,7 @@ export default function AttendanceManagement() {
                           <th className="text-center text-xs font-semibold text-slate-500 uppercase tracking-wide px-2 py-2">Tardanza</th>
                           <th className="text-center text-xs font-semibold text-slate-500 uppercase tracking-wide px-2 py-2">HE 25%</th>
                           <th className="text-center text-xs font-semibold text-slate-500 uppercase tracking-wide px-2 py-2">HE 35%</th>
+                          <th className="text-center text-xs font-semibold text-slate-500 uppercase tracking-wide px-2 py-2">HE 100%</th>
                           <th className="text-center text-xs font-semibold text-slate-500 uppercase tracking-wide px-2 py-2 rounded-r-lg">Estado / Acciones</th>
                         </tr>
                       </thead>
@@ -1645,6 +1647,8 @@ export default function AttendanceManagement() {
                             sum + (r.overtime_hours_25 || 0) + (r.overtime_minutes_25 || 0) / 60, 0);
                           const empManualOT35 = empManualOT.reduce((sum, r) =>
                             sum + (r.overtime_hours_35 || 0) + (r.overtime_minutes_35 || 0) / 60, 0);
+                          const empManualOT100 = empManualOT.reduce((sum, r) =>
+                            sum + (r.overtime_hours_100 || 0) + (r.overtime_minutes_100 || 0) / 60, 0);
 
                           return (
                             <tr key={rowKey} className={`border-b last:border-b-0 hover:bg-slate-50 transition-colors ${vacation ? "bg-amber-50/40" : "bg-white"}`}>
@@ -1889,6 +1893,27 @@ export default function AttendanceManagement() {
                                       {empManualOT35 > 0 && (
                                         <span className="text-[9px] text-red-600 font-bold whitespace-nowrap" title={`HE Manual 35%: ${formatHM(empManualOT35)}`}>
                                           +M:{formatHM(empManualOT35)}
+                                        </span>
+                                      )}
+                                    </span>
+                                  );
+                                  })()}
+                                  </td>
+                              {/* HE 100% — registradas individualmente, descontando compensaciones */}
+                              <td className="px-2 py-2 text-center">
+                                {(() => {
+                                  if (vacation) return <span className="text-xs font-bold text-slate-400">0m</span>;
+                                  const net100 = getNetOvertimeHours(emp.record, compAdj.pendingOTHours, 100);
+                                  const heMin = Math.round(net100 * 60);
+                                  const hh = Math.floor(heMin / 60);
+                                  const hm = heMin % 60;
+                                  const heStr = hh > 0 ? `${hh}h ${hm}m` : `${hm}m`;
+                                  return (
+                                    <span className="flex flex-col items-center">
+                                      <span className={`text-xs font-bold ${heMin > 0 ? 'text-emerald-600' : 'text-slate-300'}`}>{heStr}</span>
+                                      {empManualOT100 > 0 && (
+                                        <span className="text-[9px] text-red-600 font-bold whitespace-nowrap" title={`HE Manual 100%: ${formatHM(empManualOT100)}`}>
+                                          +M:{formatHM(empManualOT100)}
                                         </span>
                                       )}
                                     </span>

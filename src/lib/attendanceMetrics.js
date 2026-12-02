@@ -614,6 +614,25 @@ export const getEffectiveOvertime = (record, enableCompensation) => {
 };
 
 /**
+ * Horas extras netas de una tasa (25, 35 o 100) después de descontar horas
+ * pendientes de compensar. El descuento se aplica siempre en el mismo orden
+ * (primero 25%, luego 35% y por último 100%) para que las tres tasas se
+ * comporten igual en las vistas y reportes de asistencia.
+ */
+export const getNetOvertimeHours = (record, pendingCompHours, rate) => {
+  const rates = [25, 35, 100];
+  let remaining = Math.max(0, Number(pendingCompHours) || 0);
+  const values = {};
+  rates.forEach((r) => { values[r] = Number(record?.[`overtime_hours_${r}`] || 0); });
+  rates.forEach((r) => {
+    const deducted = remaining > 0 ? Math.min(values[r], remaining) : 0;
+    values[r] -= deducted;
+    remaining -= deducted;
+  });
+  return values[rate] ?? 0;
+};
+
+/**
  * Ventana de emparejamiento de compensación: una tardanza puede compensarse con
  * horas extras del mismo día o de hasta 30 días calendario posteriores.
  * Regla única para selección de días, autocompletado, resumen y guardado.

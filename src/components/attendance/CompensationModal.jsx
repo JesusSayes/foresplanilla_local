@@ -163,7 +163,7 @@ export default function CompensationModal({
           const heMinutes = Math.max(
             0,
             Math.round(
-              ((record?.overtime_hours_25 ?? 0) + (record?.overtime_hours_35 ?? 0)) * 60
+              ((record?.overtime_hours_25 ?? 0) + (record?.overtime_hours_35 ?? 0) + (record?.overtime_hours_100 ?? 0)) * 60
             ) - (reservedByDate.overtime[dateStr] || 0)
           );
           days.push({
@@ -201,7 +201,7 @@ export default function CompensationModal({
         const heMinutes = Math.max(
           0,
           Math.round(
-            ((record?.overtime_hours_25 ?? 0) + (record?.overtime_hours_35 ?? 0)) * 60
+            ((record?.overtime_hours_25 ?? 0) + (record?.overtime_hours_35 ?? 0) + (record?.overtime_hours_100 ?? 0)) * 60
           ) - (reservedByDate.overtime[dateStr] || 0)
         );
         days.push({
@@ -261,7 +261,7 @@ export default function CompensationModal({
     const overtimeHours = Math.max(
       0,
       allEmployeeRecords.reduce(
-        (s, r) => s + (r.overtime_hours_25 ?? 0) + (r.overtime_hours_35 ?? 0),
+        (s, r) => s + (r.overtime_hours_25 ?? 0) + (r.overtime_hours_35 ?? 0) + (r.overtime_hours_100 ?? 0),
         0
       ) - reservedUsedTotalMin / 60
     );
@@ -277,8 +277,8 @@ export default function CompensationModal({
     const totalLateMin = allEmployeeRecords.reduce((s, r) => s + (r.late_minutes ?? 0), 0);
     const reservedUsedTotalMin = Object.values(reservedByDate.overtime).reduce((a, b) => a + b, 0);
     const totalCompensableMin = Math.max(0, Math.round(
-      (allEmployeeRecords.reduce((s, r) => s + (r.overtime_hours_25 ?? 0) + (r.overtime_hours_35 ?? 0), 0) +
-       prevMonthEmployeeRecords.reduce((s, r) => s + (r.overtime_hours_25 ?? 0) + (r.overtime_hours_35 ?? 0), 0)) * 60
+      (allEmployeeRecords.reduce((s, r) => s + (r.overtime_hours_25 ?? 0) + (r.overtime_hours_35 ?? 0) + (r.overtime_hours_100 ?? 0), 0) +
+       prevMonthEmployeeRecords.reduce((s, r) => s + (r.overtime_hours_25 ?? 0) + (r.overtime_hours_35 ?? 0) + (r.overtime_hours_100 ?? 0), 0)) * 60
     ) - reservedUsedTotalMin);
     const totalCompensatedMin = Object.values(selectedDays).reduce((s, d) => s + (d.lateMinutes || 0), 0);
     const pendingBalanceMin = Math.max(0, totalLateMin - totalCompensatedMin);

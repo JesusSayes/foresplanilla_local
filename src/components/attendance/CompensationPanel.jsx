@@ -265,10 +265,10 @@ export default function CompensationPanel({
       stat.totalScheduledHours += computeScheduledHours(rec);
       stat.totalRegularHours += rec.regular_hours ?? 0;
       stat.totalOvertimeHours +=
-        (rec.overtime_hours_25 ?? 0) + (rec.overtime_hours_35 ?? 0);
+        (rec.overtime_hours_25 ?? 0) + (rec.overtime_hours_35 ?? 0) + (rec.overtime_hours_100 ?? 0);
 
       const overtimeMin = Math.round(
-        ((rec.overtime_hours_25 ?? 0) + (rec.overtime_hours_35 ?? 0)) * 60
+        ((rec.overtime_hours_25 ?? 0) + (rec.overtime_hours_35 ?? 0) + (rec.overtime_hours_100 ?? 0)) * 60
       );
       // Misma regla de compensabilidad que el modal: minutos no reservados y no
       // pendientes de autorización.
