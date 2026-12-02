@@ -13,6 +13,7 @@ import { AlertCircle, CheckCircle2, Clock, Pencil, Plus, RotateCcw } from "lucid
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { toast } from "sonner";
+import { resolveScheduleOvertimeAuthorization } from "@/lib/workScheduleResolver";
 
 const formatHM = (decimalHours) => {
   const totalMin = Math.round(decimalHours * 60);
@@ -93,6 +94,19 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
     enabled: !!employee?.id && !!journeyDate,
   });
 
+  // Horarios del trabajador según la gestión de horarios (vigencia por fecha). La
+  // autorización de horas extras se toma del horario vigente en la fecha de la
+  // jornada, no de la copia que quedó guardada en el registro de asistencia.
+  const { data: workSchedules = [] } = useQuery({
+    queryKey: ["manualOvertimeSchedules", employee?.id],
+    queryFn: async () => {
+      const res = await base44.entities.WorkSchedule.list("schedule_name", 1000);
+      return Array.isArray(res) ? res : (res?.items || []);
+    },
+    enabled: !!employee?.id,
+    staleTime: 0,
+  });
+
   // Selección de la jornada: automática si hay una sola coincidencia; con varias
   // coincidencias se exige elegir antes de guardar.
   useEffect(() => {
@@ -106,6 +120,14 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
   }, [journeyRecords]);
 
   const journey = journeyRecords.find((r) => r.id === selectedRecordId) || null;
+
+  // Autorización efectiva: la jornada ya autorizada o el horario vigente en la fecha.
+  const scheduleAuth = resolveScheduleOvertimeAuthorization({
+    workSchedules,
+    employee,
+    dateStr: journeyDate,
+  });
+  const journeyAuthorized = journey?.overtime_authorized === true || scheduleAuth.authorized;
 
   // El destino del registro manual se inicializa con el de la jornada seleccionada.
   useEffect(() => {
@@ -125,9 +147,9 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
     journeyIssues.push(
       `Hay ${journeyRecords.length} registros de asistencia para el ${journeyDate}: seleccione la jornada correcta.`
     );
-  } else if (destination === "pago" && journey?.overtime_authorized !== true) {
+  } else if (destination === "pago" && !journeyAuthorized) {
     journeyIssues.push(
-      "La jornada no está autorizada para pago: autorice la jornada (acción explícita) o registre las horas con destino Compensación."
+      "El horario vigente en esta fecha no autoriza horas extras: actualice la autorización en la gestión de horarios o registre las horas con destino Compensación."
     );
   }
 
@@ -202,6 +224,13 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
           reverted_date: new Date().toISOString(),
           revert_reason: "Reemplazado por una corrección del registro manual",
         });
+      }
+
+      // Si el horario vigente autoriza horas extras y la jornada se generó con el
+      // horario anterior, se alinea la jornada para que las horas se paguen en
+      // planilla (la autorización proviene del horario, no del registro manual).
+      if (destination === "pago" && journey && journey.overtime_authorized !== true && scheduleAuth.authorized) {
+        await base44.entities.AttendanceRecord.update(journey.id, { overtime_authorized: true });
       }
 
       await base44.entities.HorasExtrasManual.create({
@@ -366,8 +395,8 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
                   <Badge className={journey.overtime_destination === "compensacion" ? "bg-purple-100 text-purple-700" : "bg-blue-100 text-blue-700"}>
                     {destinationLabel(journey.overtime_destination)}
                   </Badge>
-                  <Badge className={journey.overtime_authorized ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}>
-                    {journey.overtime_authorized ? "HE autorizadas" : "HE sin autorizar"}
+                  <Badge className={journeyAuthorized ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}>
+                    {journeyAuthorized ? "HE autorizadas" : "HE sin autorizar"}
                   </Badge>
                 </div>
               </div>
@@ -387,7 +416,7 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
                     className={`w-full text-left px-3 py-2 rounded border text-xs ${selectedRecordId === r.id ? "border-indigo-400 bg-white font-semibold" : "border-amber-200 bg-white/60"}`}
                   >
                     {r.scheduled_start || "--:--"}–{r.scheduled_end || "--:--"} · {destinationLabel(r.overtime_destination)} ·{" "}
-                    {r.overtime_authorized ? "autorizada" : "sin autorizar"}
+                    {r.overtime_authorized || scheduleAuth.authorized ? "autorizada" : "sin autorizar"}
                   </button>
                 ))}
               </div>
