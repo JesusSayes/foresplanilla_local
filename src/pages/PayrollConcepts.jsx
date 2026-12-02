@@ -55,6 +55,12 @@ const PREDEFINED_CONCEPTS = {
       calculation_formula: "(base_salary / 30 / 8) * 1.35 * horas_extras_35"
     },
     { 
+      name: "Horas Extras al 100%", 
+      description: "Horas extras al 100% registradas individualmente en asistencia",
+      is_dynamic: true,
+      calculation_formula: "(base_salary / 30 / 8) * 2 * horas_extras_100"
+    },
+    { 
       name: "Bonificación por Movilidad", 
       description: "No mayor a 24% de RMV",
       is_dynamic: false
@@ -1926,7 +1932,7 @@ export default function PayrollConcepts() {
                   />
                   {formErrors.calculation_formula && <p className="text-xs text-red-600 mt-1">{formErrors.calculation_formula}</p>}
                   <p className="text-xs text-slate-500 mt-1">
-                    Variables: <span className="font-mono">base_salary, worked_days, rmv, horas_extras_25, horas_extras_35, horas_nocturnas</span>
+                    Variables: <span className="font-mono">base_salary, worked_days, rmv, horas_extras_25, horas_extras_35, horas_extras_100, horas_nocturnas</span>
                   </p>
                   <p className="text-xs text-slate-500 mt-0.5">
                     Base previsional AFP/ONP: <span className="font-mono font-semibold">remuneracion_afecta</span> = remuneración mensual + remuneración vacacional + asignación familiar + horas extras − descuentos de asistencia (faltas, tardanzas, permisos y salidas anticipadas).

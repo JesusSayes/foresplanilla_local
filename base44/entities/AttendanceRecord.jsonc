@@ -82,6 +82,11 @@
       "default": 0,
       "description": "Horas extras al 35% (a partir de la 3ra hora extra)"
     },
+    "overtime_hours_100": {
+      "type": "number",
+      "default": 0,
+      "description": "Horas extras al 100% de la jornada. Se registran de forma individualizada (no se calculan autom\u00e1ticamente a partir de las marcas) y se suman a la planilla igual que las de 25% y 35%: mismo destino, autorizaci\u00f3n, compensaci\u00f3n y rec\u00e1lculo."
+    },
     "overtime_authorized": {
       "type": "boolean",
       "default": false,

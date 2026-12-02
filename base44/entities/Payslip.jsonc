@@ -69,17 +69,22 @@
     "overtime_hours": {
       "type": "number",
       "default": 0,
-      "description": "Horas extras trabajadas (suma total: HE 25% + HE 35%)"
+      "description": "Horas extras trabajadas (suma total: HE 25% + HE 35% + HE 100%)"
     },
     "overtime_hours_25": {
       "type": "number",
       "default": 0,
-      "description": "Horas extras al 25% (primeras 2h extra del d\u00eda). Sumadas desde attendance_record.overtime_hours_25."
+      "description": "Horas extras al 25% (primeras 2h extra del d\u00eda). Sumadas desde attendance_record.overtime_hours_25 y los registros manuales."
     },
     "overtime_hours_35": {
       "type": "number",
       "default": 0,
-      "description": "Horas extras al 35% (a partir de la 3ra hora extra del d\u00eda). Sumadas desde attendance_record.overtime_hours_35."
+      "description": "Horas extras al 35% (a partir de la 3ra hora extra del d\u00eda). Sumadas desde attendance_record.overtime_hours_35 y los registros manuales."
+    },
+    "overtime_hours_100": {
+      "type": "number",
+      "default": 0,
+      "description": "Horas extras al 100%. Sumadas desde attendance_record.overtime_hours_100 y los registros manuales, con el mismo tratamiento que las de 25% y 35% (destino, autorizaci\u00f3n y descuento por compensaci\u00f3n)."
     },
     "base_salary": {
       "type": "number",

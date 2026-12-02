@@ -594,18 +594,22 @@ export const getEffectiveLateMinutes = (record, enableCompensation) => {
 export const getEffectiveOvertime = (record, enableCompensation) => {
   const ot25 = Number(record?.overtime_hours_25 || 0);
   const ot35 = Number(record?.overtime_hours_35 || 0);
-  if (!enableCompensation) return { overtime_hours_25: ot25, overtime_hours_35: ot35 };
+  const ot100 = Number(record?.overtime_hours_100 || 0);
+  const base = { overtime_hours_25: ot25, overtime_hours_35: ot35, overtime_hours_100: ot100 };
+  if (!enableCompensation) return base;
   const compMin = record?.tardiness_compensation_status === "Activa"
     ? (record.tardiness_compensation_minutes || 0)
     : 0;
-  if (compMin <= 0) return { overtime_hours_25: ot25, overtime_hours_35: ot35 };
+  if (compMin <= 0) return base;
   const compHours = compMin / 60;
   const deduct25 = Math.min(ot25, compHours);
   const remainingComp = compHours - deduct25;
   const deduct35 = Math.min(ot35, remainingComp);
+  const deduct100 = Math.min(ot100, remainingComp - deduct35);
   return {
     overtime_hours_25: Math.max(0, ot25 - deduct25),
     overtime_hours_35: Math.max(0, ot35 - deduct35),
+    overtime_hours_100: Math.max(0, ot100 - deduct100),
   };
 };
 

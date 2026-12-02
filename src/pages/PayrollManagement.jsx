@@ -1211,6 +1211,16 @@ export default function PayrollManagement() {
         const remainingComp = compHours - deduct25;
         return sum + Math.max(0, ot35 - Math.min(ot35, remainingComp));
       }, 0);
+      const overtimeHours100Auto = otPayableRecords.reduce((sum, record) => {
+        const ot25 = Number(record.overtime_hours_25 || 0);
+        const ot35 = Number(record.overtime_hours_35 || 0);
+        const ot100 = Number(record.overtime_hours_100 || 0);
+        if (!enableTardinessCompensation || record.tardiness_compensation_status !== "Activa") return sum + ot100;
+        const compHours = (record.tardiness_compensation_minutes || 0) / 60;
+        const deduct25 = Math.min(ot25, compHours);
+        const deduct35 = Math.min(ot35, compHours - deduct25);
+        return sum + Math.max(0, ot100 - Math.min(ot100, compHours - deduct25 - deduct35));
+      }, 0);
       // Horas extras manuales (panel de asistencia): solo las activas con destino
       // "pago". El destino de la jornada es independiente y NO se exige que sea
       // "pago" (las manuales son adicionales y la jornada conserva su tratamiento).
@@ -1229,17 +1239,21 @@ export default function PayrollManagement() {
         sum + (r.overtime_hours_25 || 0) + (r.overtime_minutes_25 || 0) / 60, 0);
       const manualOT35 = empManualOT.reduce((sum, r) =>
         sum + (r.overtime_hours_35 || 0) + (r.overtime_minutes_35 || 0) / 60, 0);
+      const manualOT100 = empManualOT.reduce((sum, r) =>
+        sum + (r.overtime_hours_100 || 0) + (r.overtime_minutes_100 || 0) / 60, 0);
       const overtimeHours25 = roundMoney(overtimeHours25Auto + manualOT25);
       const overtimeHours35 = roundMoney(overtimeHours35Auto + manualOT35);
+      const overtimeHours100 = roundMoney(overtimeHours100Auto + manualOT100);
       const nightHours = empAttendance.reduce(
         (sum, record) => sum + Number(record.horas_nocturnas ?? record.night_hours ?? 0), 0
       );
       const attendanceData = {
         worked_days: medical.attendedDays,
         regular_hours: empAttendance.reduce((sum, r) => sum + (r.worked_hours || 0), 0),
-        overtime_hours: overtimeHours25 + overtimeHours35,
+        overtime_hours: overtimeHours25 + overtimeHours35 + overtimeHours100,
         horas_extras_25: overtimeHours25,
         horas_extras_35: overtimeHours35,
+        horas_extras_100: overtimeHours100,
         horas_nocturnas: nightHours,
       };
 
@@ -1687,9 +1701,10 @@ export default function PayrollManagement() {
         subsidized_days: subsidizedDays,
         non_worked_days: nonWorkedDays,
         regular_hours: attendanceData.regular_hours,
-        overtime_hours: roundMoney(overtimeHours25 + overtimeHours35),
+        overtime_hours: roundMoney(overtimeHours25 + overtimeHours35 + overtimeHours100),
         overtime_hours_25: roundMoney(overtimeHours25),
         overtime_hours_35: roundMoney(overtimeHours35),
+        overtime_hours_100: roundMoney(overtimeHours100),
         // Remuneración base calculada: suma de ingresos con categoría "Remuneración Base".
         // Si no existe el concepto, conserva el salario nominal del contrato.
         base_salary: getCalculatedBaseSalary(result.incomes, emp.base_salary),

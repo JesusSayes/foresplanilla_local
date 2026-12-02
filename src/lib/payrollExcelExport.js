@@ -80,11 +80,13 @@ export const exportPayslipsToExcel = (payslipsData, allEmployees = [], filename,
       "Adelanto Gratificación": sumAutoSource("adelanto_gratificacion"),
       "HE 25%": safeNum(p.overtime_hours_25),
       "HE 35%": safeNum(p.overtime_hours_35),
+      "HE 100%": safeNum(p.overtime_hours_100),
       "Horas Extra": safeNum(p.overtime_hours),
       "Pago HE 25%": hePay ? hePay.pay25 : 0,
       "Pago HE 35%": hePay ? hePay.pay35 : 0,
-      "Pago Horas Extra": hePay && (safeNum(hePay.pay25) + safeNum(hePay.pay35)) > 0
-        ? roundMoney(safeNum(hePay.pay25) + safeNum(hePay.pay35))
+      "Pago HE 100%": hePay ? hePay.pay100 : 0,
+      "Pago Horas Extra": hePay && (safeNum(hePay.pay25) + safeNum(hePay.pay35) + safeNum(hePay.pay100)) > 0
+        ? roundMoney(safeNum(hePay.pay25) + safeNum(hePay.pay35) + safeNum(hePay.pay100))
         : safeNum(p.overtime_pay),
       "Total Ingresos": totalIngresos,
       "AFP Aporte Obligatorio": afp ? afp.aporte : 0,
