@@ -36,15 +36,15 @@ export const SOURCE_ADELANTO_GRATIFICACION = "adelanto_gratificacion";
 export const VENTA_ELIGIBLE_STATUSES = ["Pendiente", "Aprobada", "Aplicada", "Pagada"];
 export const ADELANTO_ELIGIBLE_STATUSES = ["Pendiente", "Aprobado", "Aplicado", "Pagado"];
 
-// Definición de los dos conceptos generales. Los códigos 1001 y 1002 pertenecen
-// al rango de definición libre del empleador (1001–1020), por lo que no chocan
-// con los códigos PLAME estándar. Se conservan como datos copiables.
+// Definición de los dos conceptos generales. La venta de vacaciones usa el código
+// 0117; el adelanto de gratificación, el 1002 (rango de definición libre del
+// empleador, 1001–1020). Se conservan como datos copiables.
 export const SUGGESTED_CONCEPTS = [
   {
     employee_id: "general",
     concept_type: "Ingreso",
     concept_category: "Otros",
-    concept_code: "1001",
+    concept_code: "0117",
     concept_name: "VENTA DE VACACIONES",
     description:
       "Importe de la venta de días de vacaciones, pagado en la planilla del período indicado en el registro de venta.",
