@@ -672,11 +672,13 @@ export default function LoanManagement() {
 
           {/* Conceptos por tipo de préstamo: se configuran una vez y se heredan */}
           <Card className="border-0 shadow-lg mb-6">
+            <details>
+              <summary className="cursor-pointer p-6 font-bold">Conceptos de préstamos por tipo</summary>
             <CardHeader className="border-b bg-slate-50/50">
-              <CardTitle className="text-lg font-bold">Conceptos de préstamos por tipo</CardTitle>
               <p className="text-sm text-slate-600 mt-1">
-                Cada tipo hereda estos conceptos a sus préstamos nuevos. Se toman del catálogo de
-                Conceptos de Planilla: ningún código está escrito en el sistema.
+                Personal, Escolar y Vacaciones clasifican el préstamo y pueden usar los mismos conceptos.
+                Las cuotas de dinero y de compra pueden compartir un único concepto de descuento.
+                Esta configuración se hereda solo al registrar préstamos nuevos; los existentes se editan individualmente.
               </p>
             </CardHeader>
             <CardContent className="p-6 space-y-3">
@@ -687,21 +689,21 @@ export default function LoanManagement() {
                   <p className="text-sm font-semibold text-slate-900">{type.name}</p>
                   <LoanConceptSelect
                     label="Entrega del capital"
-                    conceptType="Ingreso"
+                    conceptFunction="prestamo_entrega"
                     catalog={conceptCatalog}
                     value={type.disbursement_concept_id}
                     onChange={(v) => updateLoanTypeConceptsMutation.mutate({ id: type.id, data: { disbursement_concept_id: v } })}
                   />
                   <LoanConceptSelect
-                    label="Cuota de préstamo"
-                    conceptType="Descuento"
+                    label="Cuota de dinero"
+                    conceptFunction="prestamo_cuota"
                     catalog={conceptCatalog}
                     value={type.installment_concept_id}
                     onChange={(v) => updateLoanTypeConceptsMutation.mutate({ id: type.id, data: { installment_concept_id: v } })}
                   />
                   <LoanConceptSelect
-                    label="Descuento por compra"
-                    conceptType="Descuento"
+                    label="Cuota de compra"
+                    conceptFunction="compra_cuota"
                     catalog={conceptCatalog}
                     value={type.purchase_concept_id}
                     onChange={(v) => updateLoanTypeConceptsMutation.mutate({ id: type.id, data: { purchase_concept_id: v } })}
@@ -709,6 +711,7 @@ export default function LoanManagement() {
                 </div>
               ))}
             </CardContent>
+            </details>
           </Card>
 
           <Card className="border-0 shadow-lg mb-6">
@@ -1001,9 +1004,9 @@ export default function LoanManagement() {
                         setLoanFormData({
                           ...loanFormData,
                           loan_type_id: value,
-                          disbursement_concept_id: type.disbursement_concept_id || loanFormData.disbursement_concept_id,
-                          installment_concept_id: type.installment_concept_id || loanFormData.installment_concept_id,
-                          purchase_concept_id: type.purchase_concept_id || loanFormData.purchase_concept_id,
+                          disbursement_concept_id: type.disbursement_concept_id || "",
+                          installment_concept_id: type.installment_concept_id || "",
+                          purchase_concept_id: type.purchase_concept_id || "",
                         });
                       }}
                     >
@@ -1020,36 +1023,55 @@ export default function LoanManagement() {
                     </Select>
                   </div>
 
+                  <div>
+                    <label className="block text-sm font-semibold text-slate-900 mb-2">
+                      Origen de la deuda {!editingLoan && "*"}
+                    </label>
+                    <Select
+                      value={loanFormData.debt_origin}
+                      disabled={disbursementLocked}
+                      onValueChange={(value) => { setFormError(""); setLoanFormData({ ...loanFormData, debt_origin: value }); }}
+                    >
+                      <SelectTrigger><SelectValue placeholder="Seleccionar origen" /></SelectTrigger>
+                      <SelectContent>
+                        {DEBT_ORIGINS.map(origin => (
+                          <SelectItem key={origin} value={origin}>{origin}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {isLegacyLoan && !loanFormData.debt_origin && (
+                      <p className="text-xs text-slate-500 mt-1">
+                        Registro histórico sin clasificar: modalidad «{editingLoan.disbursement_method}». Conserva su tratamiento; puedes completar medio, entidad y referencia.
+                      </p>
+                    )}
+                  </div>
+
+                  {(loanFormData.debt_origin || editingLoan) && (
                   <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-4 space-y-3">
                     <div>
                       <p className="text-sm font-semibold text-slate-900">Conceptos asociados (catálogo de planilla)</p>
                       <p className="text-xs text-slate-500 mt-0.5">
                         Se heredan del tipo de préstamo y definen el código y la descripción que aparecerán
-                        en la boleta. Se guarda el identificador del concepto, no el código.
+                        en la boleta. El descuento puede ser el mismo para dinero y compras.
                       </p>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {!isPurchaseOrigin && (
                       <LoanConceptSelect
                         label="Entrega del capital"
-                        conceptType="Ingreso"
+                        conceptFunction="prestamo_entrega"
                         catalog={conceptCatalog}
                         value={loanFormData.disbursement_concept_id}
                         disabled={Boolean(editingLoan?.disbursement_payslip_id)}
                         onChange={(v) => setLoanFormData({ ...loanFormData, disbursement_concept_id: v })}
                       />
+                      )}
                       <LoanConceptSelect
-                        label="Cuota de préstamo"
-                        conceptType="Descuento"
+                        label={isPurchaseOrigin ? "Descuento de la compra" : "Descuento de la cuota"}
+                        conceptFunction={isPurchaseOrigin ? "compra_cuota" : "prestamo_cuota"}
                         catalog={conceptCatalog}
-                        value={loanFormData.installment_concept_id}
-                        onChange={(v) => setLoanFormData({ ...loanFormData, installment_concept_id: v })}
-                      />
-                      <LoanConceptSelect
-                        label="Descuento por compra"
-                        conceptType="Descuento"
-                        catalog={conceptCatalog}
-                        value={loanFormData.purchase_concept_id}
-                        onChange={(v) => setLoanFormData({ ...loanFormData, purchase_concept_id: v })}
+                        value={isPurchaseOrigin ? loanFormData.purchase_concept_id : loanFormData.installment_concept_id}
+                        onChange={(v) => setLoanFormData({ ...loanFormData, [isPurchaseOrigin ? "purchase_concept_id" : "installment_concept_id"]: v })}
                       />
                     </div>
                     {missingLoanConcepts.length > 0 && (
@@ -1063,6 +1085,7 @@ export default function LoanManagement() {
                       </div>
                     )}
                   </div>
+                  )}
 
                   <div className="grid grid-cols-2 gap-4">
                     <div>
@@ -1122,29 +1145,6 @@ export default function LoanManagement() {
                       <p className="text-xs text-slate-500 mt-0.5">
                         El origen define si existió entrega de dinero. No se deduce de la creación, la aprobación ni del inicio de descuentos.
                       </p>
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-900 mb-2">
-                        Origen de la deuda {!editingLoan && "*"}
-                      </label>
-                      <Select
-                        value={loanFormData.debt_origin}
-                              disabled={disbursementLocked}
-                        onValueChange={(value) => { setFormError(""); setLoanFormData({ ...loanFormData, debt_origin: value }); }}
-                      >
-                        <SelectTrigger><SelectValue placeholder="Seleccionar origen" /></SelectTrigger>
-                        <SelectContent>
-                          {DEBT_ORIGINS.map(origin => (
-                            <SelectItem key={origin} value={origin}>{origin}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      {isLegacyLoan && !loanFormData.debt_origin && (
-                        <p className="text-xs text-slate-500 mt-1">
-                          Registro histórico sin clasificar: modalidad «{editingLoan.disbursement_method}». Conserva su tratamiento; puedes completar medio, entidad y referencia.
-                        </p>
-                      )}
                     </div>
 
                     {isPurchaseOrigin ? (

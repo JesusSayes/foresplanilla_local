@@ -19,8 +19,8 @@ export const LOAN_CONCEPT_CODE = "0706";
 // independiente del descuento de la cuota y se usa solo para identificar el
 // capital entregado en la boleta.
 export const LOAN_DISBURSEMENT_CODE = "1006";
-// Deuda por compra de bien o servicio: se descuenta en su propio concepto y su
-// código queda pendiente de confirmación por RRHH (no se asimila al 0706).
+// Nombre histórico para boletas sin snapshot. Las nuevas compras usan el concepto
+// asociado del catálogo, que puede ser el mismo que el de las cuotas de dinero.
 export const PURCHASE_DEBT_CONCEPT_NAME = "Descuento por compra de bienes";
 
 // Cuotas pendientes del período agrupadas por empleado (solo préstamos activos).

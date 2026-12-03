@@ -126,3 +126,23 @@ test('backend valida el concepto de cuota antes de aplicar el descuento', async 
     }
   }
 });
+
+test('backend aplica y revierte dinero y compra con el mismo concepto 0706', async () => {
+  const { db, loans, installments } = setup();
+  loans[0].installment_concept_id = 'cuota';
+  loans.push({ ...loans[0], id: 'l2', debt_origin: 'Compra de bien o servicio', purchase_concept_id: 'cuota' });
+  installments.push({ ...installments[0], id: 'i2', loan_id: 'l2', amount: '50.00' });
+  const concept = { id: 'cuota', concept_type: 'Descuento', concept_name: 'Préstamo por compra de puerta', concept_code: '0706', concept_function: 'prestamo_cuota' };
+  db.payroll_concept = { async findMany() { return [concept]; } };
+  db.$queryRawUnsafe = async sql => sql.includes('public.payroll_concept') ? [concept] : loans;
+  const p = { ...payslip, loan_deduction: 83.34, calculation_summary: { breakdown: { deductions: { items: [
+    { concept_id: 'cuota', concept_function: 'prestamo_cuota', concept_code: '0706', name: concept.concept_name, amount: 33.34 },
+    { concept_id: 'cuota', concept_function: 'compra_cuota', concept_code: '0706', name: concept.concept_name, amount: 50 },
+  ] } } } };
+  await applyLoanInstallments(db, [p]);
+  assert.ok(installments.every(i => i.status === 'Aplicado' && i.payslip_id === p.id));
+  assert.ok(loans.every(l => l.status === 'Pagado'));
+  await revertLoanInstallments(db, [p.id]);
+  assert.ok(installments.every(i => i.status === 'Pendiente' && i.payslip_id === null));
+  assert.ok(loans.every(l => l.status === 'Activo'));
+});

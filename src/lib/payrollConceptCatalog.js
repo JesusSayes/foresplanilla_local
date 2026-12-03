@@ -6,6 +6,8 @@
 // qué significa el concepto, y su descripción es obligatoria. El resto de códigos
 // conserva el catálogo existente sin cambios automáticos.
 
+import { isGeneralConceptScope, isPensionConcept } from './pensionConcepts.js';
+
 export const EMPLOYER_DEFINED_MIN = 1001;
 export const EMPLOYER_DEFINED_MAX = 1020;
 
@@ -96,6 +98,20 @@ export const conceptFunctionOf = (concept) => {
   return "";
 };
 
+const loanDeductionFunctions = ["prestamo_cuota", "compra_cuota"];
+const compatibleFunctions = (declared, requested) => declared === requested ||
+  (loanDeductionFunctions.includes(declared) && loanDeductionFunctions.includes(requested));
+
+// Solo definiciones generales de préstamos, no asignaciones de cada trabajador.
+// Se conservan los descuentos antiguos identificados por categoría o lógica.
+export const loanConceptOptions = (catalog = [], fn) => (catalog || []).filter(concept => {
+  if (!isGeneralConceptScope(concept)) return false;
+  const declared = conceptFunctionOf(concept);
+  const matches = declared ? compatibleFunctions(declared, fn) :
+    loanDeductionFunctions.includes(fn) && concept.concept_category === "Préstamos";
+  return matches && !resolveConceptForFunction([concept], concept.id, fn).error;
+});
+
 /**
  * Valida la definición declarada de un concepto antes de guardarlo.
  * @param {Object} concept - { concept_code, concept_name, description, is_active, concept_type }
@@ -185,7 +201,10 @@ export const resolveConceptForFunction = (catalog = [], conceptId = "", fn = "ot
   }
   if (!normalizeConceptCode(concept.concept_code) || !conceptDescription(concept)) return { concept: null, error: "El concepto asociado requiere código y descripción." };
   const declared = conceptFunctionOf(concept);
-  if (declared && declared !== fn) return { concept: null, error: `La función del concepto no corresponde a ${meta.label}.` };
+  if (["prestamo_entrega", ...loanDeductionFunctions].includes(fn) && isPensionConcept(concept)) {
+    return { concept: null, error: "Los conceptos AFP/ONP no pueden asociarse a préstamos o compras." };
+  }
+  if (declared && !compatibleFunctions(declared, fn)) return { concept: null, error: `La función del concepto no corresponde a ${meta.label}.` };
   const { errors } = validateConceptDeclaration(concept, [], { excludeId: concept.id });
   if (errors.length) return { concept: null, error: errors.join(" ") };
   return { concept, error: "" };

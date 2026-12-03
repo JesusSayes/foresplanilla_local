@@ -1,4 +1,4 @@
-import { resolveConceptForFunction, validateConceptDeclaration } from '../../src/lib/payrollConceptCatalog.js';
+import { loanConceptOptions, resolveConceptForFunction, validateConceptDeclaration } from '../../src/lib/payrollConceptCatalog.js';
 
 export const associationFields = ['disbursement_concept_id', 'installment_concept_id', 'purchase_concept_id'];
 const columns = {
@@ -42,8 +42,12 @@ export async function validateAssociations(db, patch) {
   const catalog = await readConceptCatalog(db);
   for (const [index, field] of associationFields.entries()) {
     if (!patch[field]) continue;
-    const { error } = resolveConceptForFunction(catalog, patch[field], ['prestamo_entrega', 'prestamo_cuota', 'compra_cuota'][index]);
+    const fn = ['prestamo_entrega', 'prestamo_cuota', 'compra_cuota'][index];
+    const { error } = resolveConceptForFunction(catalog, patch[field], fn);
     if (error) throw invalidConcept(error);
+    if (!loanConceptOptions(catalog, fn).some(concept => concept.id === patch[field])) {
+      throw invalidConcept('Seleccione un concepto general de préstamos con la función correspondiente en Conceptos de Planilla.');
+    }
   }
 }
 
