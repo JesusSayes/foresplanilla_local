@@ -9,7 +9,8 @@
 //   - Cuotas de un préstamo con entrega de dinero: concepto de DESCUENTO asociado
 //     (installment_concept_id).
 //   - Cuotas de una deuda por compra de bien o servicio: concepto de DESCUENTO
-//     independiente (purchase_concept_id), sin ingreso ni desembolso.
+//     asociado (purchase_concept_id), que puede coincidir con el de dinero,
+//     sin ingreso ni desembolso.
 //   - Entrega del capital: concepto de INGRESO asociado (disbursement_concept_id),
 //     que se incorpora como una línea de ingresos de la boleta del período.
 

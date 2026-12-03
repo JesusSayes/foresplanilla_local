@@ -1343,10 +1343,12 @@ export default function PayrollManagement() {
         // ese para evitar el doble descuento.
         const empLoanInstallments = loanInstallmentsByEmployee[emp.id] || [];
         if (empLoanInstallments.length > 0) {
+          // Solo un concepto que realmente calcula cuotas (lógica del sistema) evita
+          // generar el descuento automático: una definición del catálogo con nombre
+          // de préstamo pero sin esa lógica no debe omitir las cuotas de dinero.
           const hasLoanConcept = allEmpConcepts.some(c =>
             c.system_logic_type === "loan_installment" ||
-            String(c.calculation_formula || "").trim().toLowerCase() === "loan_installment" ||
-            /pr[eé]stamo/i.test(c.concept_name || "")
+            String(c.calculation_formula || "").trim().toLowerCase() === "loan_installment"
           );
           const loanPlan = buildLoanConceptsForEmployee({
             employeeId: emp.id,

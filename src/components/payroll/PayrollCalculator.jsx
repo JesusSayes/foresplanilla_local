@@ -775,6 +775,18 @@ export class PayrollCalculator {
       return false;
     }
 
+    // REGLA: una definición del catálogo asociada a préstamos o compras (sin monto
+    // propio ni lógica del sistema) solo identifica el concepto en la boleta. Los
+    // importes los generan los préstamos del período: el concepto general no debe
+    // sumar una línea en cero ni duplicar la cuota.
+    if (
+      ["prestamo_entrega", "prestamo_cuota", "compra_cuota"].includes(concept.concept_function) &&
+      !concept.system_logic_type &&
+      !(Number(concept.amount) > 0)
+    ) {
+      return false;
+    }
+
     // REGLA: Verificar applies_to_payroll_types si está configurado en el concepto
     if (concept.applies_to_payroll_types && concept.applies_to_payroll_types.length > 0) {
       if (!concept.applies_to_payroll_types.includes(this.payrollType)) {
