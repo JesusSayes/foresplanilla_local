@@ -167,6 +167,7 @@ export default function PendingCompensationsApproval({
         let remainingHours = hoursToDeduct;
         let newOT25 = record.overtime_hours_25 || 0;
         let newOT35 = record.overtime_hours_35 || 0;
+        let newOT100 = record.overtime_hours_100 || 0;
 
         if (remainingHours > 0 && newOT25 > 0) {
           const deduct25 = Math.min(newOT25, remainingHours);
@@ -178,12 +179,18 @@ export default function PendingCompensationsApproval({
           newOT35 -= deduct35;
           remainingHours -= deduct35;
         }
+        if (remainingHours > 0 && newOT100 > 0) {
+          const deduct100 = Math.min(newOT100, remainingHours);
+          newOT100 -= deduct100;
+          remainingHours -= deduct100;
+        }
 
         await entitiesAPI.AttendanceRecord.update(record.id, {
           late_minutes: newLateMinutes,
           is_late: newIsLate,
           overtime_hours_25: newOT25,
           overtime_hours_35: newOT35,
+          overtime_hours_100: newOT100,
           status: "Justificado",
           notes:
             (record.notes ? record.notes + " | " : "") +
@@ -243,6 +250,7 @@ export default function PendingCompensationsApproval({
           let remainingHours = hoursToDeduct;
           let newOT25 = record.overtime_hours_25 || 0;
           let newOT35 = record.overtime_hours_35 || 0;
+          let newOT100 = record.overtime_hours_100 || 0;
 
           if (remainingHours > 0 && newOT25 > 0) {
             const deduct25 = Math.min(newOT25, remainingHours);
@@ -254,12 +262,18 @@ export default function PendingCompensationsApproval({
             newOT35 -= deduct35;
             remainingHours -= deduct35;
           }
+          if (remainingHours > 0 && newOT100 > 0) {
+            const deduct100 = Math.min(newOT100, remainingHours);
+            newOT100 -= deduct100;
+            remainingHours -= deduct100;
+          }
 
           await entitiesAPI.AttendanceRecord.update(record.id, {
             late_minutes: newLateMinutes,
             is_late: newIsLate,
             overtime_hours_25: newOT25,
             overtime_hours_35: newOT35,
+            overtime_hours_100: newOT100,
             status: "Justificado",
           });
         }

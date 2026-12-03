@@ -106,6 +106,7 @@ model attendance_record {
   tardiness_compensation_status                                                            String                    @default("") @db.VarChar(20)
   overtime_destination                                                                     String?                   @default("pago")
   early_departure_minutes                                                                  Int?                      @default(0)
+  overtime_hours_100                                                                       Decimal                   @default(0) @db.Decimal
   attendance_edit_request_attendance_edit_request_attendance_record_idToattendance_record  attendance_edit_request[] @relation("attendance_edit_request_attendance_record_idToattendance_record")
   attendance_edit_request_attendance_record_last_approved_edit_idToattendance_edit_request attendance_edit_request?  @relation("attendance_record_last_approved_edit_idToattendance_edit_request", fields: [last_approved_edit_id], references: [id], onUpdate: NoAction, map: "fk_attendance_record_last_approved_edit")
 
@@ -664,6 +665,7 @@ model payslip {
   loan_disbursement          Decimal   @default(0) @db.Decimal(18, 2)
   disbursement_paid_amount   Decimal   @default(0) @db.Decimal(18, 2)
   pending_payment_amount     Decimal?  @db.Decimal(18, 2)
+  overtime_hours_100         Decimal   @default(0) @db.Decimal
 }
 
 model payslip_template {
@@ -1501,6 +1503,8 @@ model horasextrasmanual {
   attendance_date      DateTime? @db.Date
   overtime_destination String?   @default("pago")
   replaces_record_id   String?
+  overtime_hours_100   Decimal   @default(0) @db.Decimal
+  overtime_minutes_100 Int       @default(0)
 
   @@index([employee_id], map: "horasextrasmanual_employee_idx")
 }

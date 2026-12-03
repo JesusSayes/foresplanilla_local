@@ -39,7 +39,7 @@ for (const reserved of [[], [{ hours_to_adjust: 1, late_minutes_to_adjust: 0 }]]
   let writes = 0;
   t.mock.method(prisma, '$transaction', async (fn, options) => {
     assert.equal(options.isolationLevel, 'Serializable');
-    return fn({
+    return fn({ $queryRawUnsafe: async () => [],
       attendance_record: { findUnique: async () => ({ id: 'r1', employee_id: 'e1', date: new Date('2026-10-15'), overtime_hours_25: 1, late_minutes: 0 }), update: async () => {} },
       attendance_incident: {
         findMany: async ({ where }) => { assert.equal(where.status, 'Pendiente'); return reserved; },
@@ -72,7 +72,7 @@ test('contrato sincroniza remuneración dentro de la transacción', async t => {
 for (const status of ['Pendiente', 'Rechazada']) test(`editar compensación ${status} comprueba saldo y excluye su propia reserva`, async t => {
   const existing = { id: 'i1', employee_id: 'e1', attendance_record_id: 'r1', incident_date: new Date('2026-10-15'), incident_type: 'Compensación de Tardanza', status, hours_to_adjust: 1 };
   mockModel(t, 'attendance_incident', { findUnique: async () => existing });
-  t.mock.method(prisma, '$transaction', async fn => fn({
+  t.mock.method(prisma, '$transaction', async fn => fn({ $queryRawUnsafe: async () => [],
     attendance_record: { findUnique: async () => ({ id: 'r1', employee_id: 'e1', date: existing.incident_date, overtime_hours_25: 1 }) },
     attendance_incident: {
       findMany: async ({ where }) => { assert.deepEqual(where.id, { not: 'i1' }); return []; },

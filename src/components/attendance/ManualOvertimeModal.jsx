@@ -30,6 +30,8 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
   const [minutes25, setMinutes25] = useState(0);
   const [hours35, setHours35] = useState(0);
   const [minutes35, setMinutes35] = useState(0);
+  const [hours100, setHours100] = useState(0);
+  const [minutes100, setMinutes100] = useState(0);
   const [reason, setReason] = useState("");
   const [destination, setDestination] = useState("pago");
   const [saving, setSaving] = useState(false);
@@ -105,6 +107,8 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
 
   const journey = journeyRecords.find((r) => r.id === selectedRecordId) || null;
 
+  const journeyAuthorized = journey?.overtime_authorized === true;
+
   // El destino del registro manual se inicializa con el de la jornada seleccionada.
   useEffect(() => {
     if (!journey) return;
@@ -160,6 +164,8 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
     sum + (r.overtime_hours_25 || 0) + (r.overtime_minutes_25 || 0) / 60, 0);
   const totalManual35 = activeRecords.reduce((sum, r) =>
     sum + (r.overtime_hours_35 || 0) + (r.overtime_minutes_35 || 0) / 60, 0);
+  const totalManual100 = activeRecords.reduce((sum, r) =>
+    sum + (r.overtime_hours_100 || 0) + (r.overtime_minutes_100 || 0) / 60, 0);
 
   const handleSave = async () => {
     if (isClosed) {
@@ -171,8 +177,8 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
       toast.error(journeyIssues[0]);
       return;
     }
-    if (hours25 === 0 && minutes25 === 0 && hours35 === 0 && minutes35 === 0) {
-      toast.error("Debe ingresar al menos horas o minutos para 25% o 35%.");
+    if (hours25 === 0 && minutes25 === 0 && hours35 === 0 && minutes35 === 0 && hours100 === 0 && minutes100 === 0) {
+      toast.error("Debe ingresar al menos horas o minutos para 25%, 35% o 100%.");
       return;
     }
     if (!reason.trim()) {
@@ -183,7 +189,7 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
       toast.error("Debe confirmar que las horas son adicionales y no corresponden a horas ya compensadas.");
       return;
     }
-    if ((minutes25 > 0 && minutes25 >= 60) || (minutes35 > 0 && minutes35 >= 60)) {
+    if ((minutes25 > 0 && minutes25 >= 60) || (minutes35 > 0 && minutes35 >= 60) || (minutes100 > 0 && minutes100 >= 60)) {
       toast.error("Los minutos deben ser menor a 60.");
       return;
     }
@@ -202,6 +208,8 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
         overtime_minutes_25: Number(minutes25) || 0,
         overtime_hours_35: Number(hours35) || 0,
         overtime_minutes_35: Number(minutes35) || 0,
+        overtime_hours_100: Number(hours100) || 0,
+        overtime_minutes_100: Number(minutes100) || 0,
         overtime_destination: destination,
         additional_hours_confirmed: requiresAdditionalConfirmation && confirmAdditional,
         replaces_record_id: replacingRecordId || "",
@@ -214,7 +222,7 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
           ? "Registro corregido: el anterior quedó revertido y no se suma."
           : "Horas extras manuales registradas correctamente."
       );
-      setHours25(0); setMinutes25(0); setHours35(0); setMinutes35(0); setReason("");
+      setHours25(0); setMinutes25(0); setHours35(0); setMinutes35(0); setHours100(0); setMinutes100(0); setReason("");
       setReplacingRecordId(null);
       setConfirmAdditional(false);
       setDestination(journey?.overtime_destination === "compensacion" ? "compensacion" : "pago");
@@ -264,6 +272,8 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
     setMinutes25(record.overtime_minutes_25 || 0);
     setHours35(record.overtime_hours_35 || 0);
     setMinutes35(record.overtime_minutes_35 || 0);
+    setHours100(record.overtime_hours_100 || 0);
+    setMinutes100(record.overtime_minutes_100 || 0);
     setDestination(record.overtime_destination === "compensacion" ? "compensacion" : "pago");
     setReason(record.reason || "");
     setConfirmAdditional(false);
@@ -349,8 +359,8 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
                   <Badge className={journey.overtime_destination === "compensacion" ? "bg-purple-100 text-purple-700" : "bg-blue-100 text-blue-700"}>
                     {destinationLabel(journey.overtime_destination)}
                   </Badge>
-                  <Badge className={journey.overtime_authorized ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}>
-                    {journey.overtime_authorized ? "HE autorizadas" : "HE sin autorizar"}
+                  <Badge className={journeyAuthorized ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}>
+                    {journeyAuthorized ? "HE autorizadas" : "HE sin autorizar"}
                   </Badge>
                 </div>
               </div>
@@ -416,6 +426,7 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
               {activeRecords.map(r => {
                 const ot25 = (r.overtime_hours_25 || 0) + (r.overtime_minutes_25 || 0) / 60;
                 const ot35 = (r.overtime_hours_35 || 0) + (r.overtime_minutes_35 || 0) / 60;
+                const ot100 = (r.overtime_hours_100 || 0) + (r.overtime_minutes_100 || 0) / 60;
                 return (
                   <div key={r.id} className="p-3 bg-red-50 border border-red-200 rounded-lg">
                     <div className="flex items-center justify-between">
@@ -423,8 +434,10 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
                         <Badge className="bg-red-100 text-red-700 border border-red-300">Manual</Badge>
                         <span className="text-sm font-semibold text-slate-900">
                           {ot25 > 0 && `25%: ${formatHM(ot25)}`}
-                          {ot25 > 0 && ot35 > 0 && " · "}
+                          {ot25 > 0 && (ot35 > 0 || ot100 > 0) && " · "}
                           {ot35 > 0 && `35%: ${formatHM(ot35)}`}
+                          {ot35 > 0 && ot100 > 0 && " · "}
+                          {ot100 > 0 && `100%: ${formatHM(ot100)}`}
                         </span>
                       </div>
                       {!isClosed && (
@@ -446,7 +459,7 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
                 );
               })}
               <div className="p-2 bg-slate-50 rounded text-sm text-slate-700">
-                <strong>Total manual:</strong> 25% = {formatHM(totalManual25)} · 35% = {formatHM(totalManual35)}
+                <strong>Total manual:</strong> 25% = {formatHM(totalManual25)} · 35% = {formatHM(totalManual35)} · 100% = {formatHM(totalManual100)}
               </div>
             </div>
           )}
@@ -455,7 +468,7 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
           {!isClosed && (
             <div className="space-y-4 pt-3 border-t">
               <Label className="text-xs font-semibold text-slate-600 block">Nuevo Registro</Label>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="p-3 border border-blue-200 rounded-lg bg-blue-50/50">
                   <p className="text-sm font-semibold text-blue-700 mb-2">HE al 25%</p>
                   <div className="flex gap-2 items-end">
@@ -479,6 +492,19 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
                     <div className="flex-1">
                       <Label className="text-xs text-slate-500 mb-1 block">Minutos</Label>
                       <Input type="number" min="0" max="59" value={minutes35 || ""} onChange={(e) => setMinutes35(parseInt(e.target.value) || 0)} placeholder="0" />
+                    </div>
+                  </div>
+                </div>
+                <div className="p-3 border border-emerald-200 rounded-lg bg-emerald-50/50">
+                  <p className="text-sm font-semibold text-emerald-700 mb-2">HE al 100%</p>
+                  <div className="flex gap-2 items-end">
+                    <div className="flex-1">
+                      <Label className="text-xs text-slate-500 mb-1 block">Horas</Label>
+                      <Input type="number" min="0" max="23" value={hours100 || ""} onChange={(e) => setHours100(parseInt(e.target.value) || 0)} placeholder="0" />
+                    </div>
+                    <div className="flex-1">
+                      <Label className="text-xs text-slate-500 mb-1 block">Minutos</Label>
+                      <Input type="number" min="0" max="59" value={minutes100 || ""} onChange={(e) => setMinutes100(parseInt(e.target.value) || 0)} placeholder="0" />
                     </div>
                   </div>
                 </div>

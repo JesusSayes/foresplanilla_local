@@ -1,3 +1,4 @@
+import { stripOvertime100, withOvertime100, saveOvertime100 } from "../../services/overtime100Fields.js";
 import { attendanceDateFilter } from '../../utils/attendanceDateFilter.js';
 import { editedAttendanceTardiness } from '../../services/editedAttendanceTardiness.js';
 import { normalizeVacationAttendance, isVacationAttendance, hasApprovedVacation } from "../../services/vacationAttendance.js";
@@ -33,10 +34,10 @@ export const getAll = async (req, res) => {
       where: req.accessibleEmployeeIds === null ? {} : { employee_id: { in: req.accessibleEmployeeIds } },
       orderBy: { [field]: desc ? 'desc' : 'asc' }
     });
-    res.json(records.map(serializeRecord));
+    res.json((await withOvertime100(prisma, "attendance_record", records)).map(serializeRecord));
   } catch (error) {
     console.error('Error obteniendo attendance record', error);
-    res.status(500).json({ error: error.message });
+    res.status(error.status || 500).json({ error: error.message });
   }
 };
 
@@ -48,9 +49,9 @@ export const getById =  async (req, res) => {
     });
     if (!record) return res.status(404).json({ error: 'Record not found' });
     if (!canAccessEmployee(req, record.employee_id)) return res.status(403).json({ error: 'Acceso denegado al empleado' });
-    res.json(serializeRecord(record));
+    res.json(serializeRecord((await withOvertime100(prisma, "attendance_record", [record]))[0]));
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(error.status || 500).json({ error: error.message });
   }
 };
 
@@ -72,6 +73,7 @@ export const create = async (req, res) => {
       return res.status(409).json({ error: 'No se pueden autorizar horas extras durante vacaciones aprobadas' });
     }
     Object.assign(data, await normalizeVacationAttendance(prisma, data));
+    stripOvertime100(data);
     const now = new Date();
 
     const shouldProtectInitialValues = data.status === "Justificado" ||
@@ -81,7 +83,8 @@ export const create = async (req, res) => {
       ? [...AUTO_CALCULATED_ATTENDANCE_FIELDS].filter(field => Object.hasOwn(data, field))
       : [];
 
-    const record = await prisma.attendance_record.create({
+    const record = await prisma.$transaction(async db => {
+      const created = await db.attendance_record.create({
       data: {
         id: data.id || generateId(), // id similar a los existentes
         employee_id: data.employee_id,
@@ -110,10 +113,12 @@ export const create = async (req, res) => {
         ...(protectedFields.length > 0 ? manualModifierData(req.access?.employee) : {}),
       },
     });
+      return saveOvertime100(db, "attendance_record", created, data);
+    });
     res.status(201).json(serializeRecord(record));
   } catch (error) {
     console.error('Error en AttendanceRecord.create:', error);
-    res.status(500).json({ error: error.message });
+    res.status(error.status || 500).json({ error: error.message });
   }
 };
 
@@ -160,14 +165,16 @@ export const update = async (req, res) => {
     }
     data.updated_date = new Date();
 
-    const record = await prisma.attendance_record.update({
-      where: { id: req.params.id },
-      data,
+    const record = await prisma.$transaction(async db => {
+      const updated = await db.attendance_record.update({
+        where: { id: req.params.id }, data: stripOvertime100(data),
+      });
+      return saveOvertime100(db, "attendance_record", updated, data);
     });
 
-    res.json(serializeRecord(record));
+    res.json(serializeRecord((await withOvertime100(prisma, "attendance_record", [record]))[0]));
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(error.status || 500).json({ error: error.message });
   }
 };
 
@@ -181,7 +188,7 @@ export const remove = async (req, res) => {
     });
     res.status(204).send();
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(error.status || 500).json({ error: error.message });
   }
 };
 
@@ -232,10 +239,10 @@ export const filter = async (req, res) => {
       orderBy: { [field]: desc ? 'desc' : 'asc' }
     });
 
-    res.json(records.map(serializeRecord));
+    res.json((await withOvertime100(prisma, "attendance_record", records)).map(serializeRecord));
   } catch (error) {
     console.error('Filter records error:', error);
-    res.status(500).json({ error: error.message });
+    res.status(error.status || 500).json({ error: error.message });
   }
 };
 

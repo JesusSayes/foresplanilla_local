@@ -114,28 +114,24 @@ export function buildAttendanceExportRows({
     // Descontar HE pendientes de compensar
     let excelHE25 = emp.record?.overtime_hours_25 ?? 0;
     let excelHE35 = emp.record?.overtime_hours_35 ?? 0;
-    if (estadoMarcacion !== 'Vacaciones' && enableTardinessCompensation && emp.record?.tardiness_compensation_status === "Activa") {
-      const compHoursEx = (emp.record.tardiness_compensation_minutes || 0) / 60;
-      if (compHoursEx > 0 && excelHE25 > 0) {
-        const d = Math.min(excelHE25, compHoursEx);
-        excelHE25 -= d;
-        const rem = compHoursEx - d;
-        if (rem > 0 && excelHE35 > 0) excelHE35 -= Math.min(excelHE35, rem);
-      } else if (compHoursEx > 0 && excelHE35 > 0) {
-        excelHE35 -= Math.min(excelHE35, compHoursEx);
+    let excelHE100 = emp.record?.overtime_hours_100 ?? 0;
+    if (estadoMarcacion !== 'Vacaciones') {
+      let remOTEx = compAdjEx.pendingOTHours || 0;
+      if (enableTardinessCompensation && emp.record?.tardiness_compensation_status === "Activa") {
+        remOTEx += (emp.record.tardiness_compensation_minutes || 0) / 60;
       }
-    }
-    if (estadoMarcacion !== 'Vacaciones' && compAdjEx.pendingOTHours > 0) {
-      let remOTEx = compAdjEx.pendingOTHours;
-      if (remOTEx > 0 && excelHE25 > 0) {
-        const d = Math.min(excelHE25, remOTEx);
-        excelHE25 -= d;
-        remOTEx -= d;
+      if (remOTEx > 0) {
+        const d25 = Math.min(excelHE25, remOTEx);
+        excelHE25 -= d25;
+        remOTEx -= d25;
       }
-      if (remOTEx > 0 && excelHE35 > 0) {
-        const d = Math.min(excelHE35, remOTEx);
-        excelHE35 -= d;
-        remOTEx -= d;
+      if (remOTEx > 0) {
+        const d35 = Math.min(excelHE35, remOTEx);
+        excelHE35 -= d35;
+        remOTEx -= d35;
+      }
+      if (remOTEx > 0) {
+        excelHE100 -= Math.min(excelHE100, remOTEx);
       }
     }
 
@@ -186,6 +182,7 @@ export function buildAttendanceExportRows({
       'Tardanza Efectiva (min)': excelLate,
       'HE 25%': hoursDecimalToExcelFraction(excelHE25),
       'HE 35%': hoursDecimalToExcelFraction(excelHE35),
+      'HE 100%': hoursDecimalToExcelFraction(excelHE100),
       'Estado Marcación': estadoMarcacion,
       'Tiene Justificación': approvedIncsEx.length > 0 ? 'Sí' : 'No',
       'Tipo Incidente': incident ? incident.incident_type : '',

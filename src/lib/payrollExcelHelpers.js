@@ -78,14 +78,16 @@ export const getOvertimePaySplit = (payslip) => {
   const heItems = items.filter(it =>
     _normStr(it.concept_category) === "horas extras" ||
     /horas?\s*extras?\s*(al\s*)?25/i.test(it.name || "") ||
-    /horas?\s*extras?\s*(al\s*)?35/i.test(it.name || "")
+    /horas?\s*extras?\s*(al\s*)?35/i.test(it.name || "") ||
+    /horas?\s*extras?\s*(al\s*)?100/i.test(it.name || "")
   );
   if (heItems.length === 0) return null;
-  let pay25 = 0, pay35 = 0;
+  let pay25 = 0, pay35 = 0, pay100 = 0;
   heItems.forEach(it => {
     const name = _normStr(it.name || "");
     if (/25/.test(name)) pay25 += safeNum(it.amount);
     else if (/35/.test(name)) pay35 += safeNum(it.amount);
+    else if (/100/.test(name)) pay100 += safeNum(it.amount);
   });
-  return { pay25: roundMoney(pay25), pay35: roundMoney(pay35) };
+  return { pay25: roundMoney(pay25), pay35: roundMoney(pay35), pay100: roundMoney(pay100) };
 };

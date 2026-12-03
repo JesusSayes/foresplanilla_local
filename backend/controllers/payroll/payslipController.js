@@ -1,3 +1,4 @@
+import { stripOvertime100, withOvertime100, saveOvertime100 } from "../../services/overtime100Fields.js";
 import { applyVacationAdvances, releaseVacationAdvances, guardVacationAdvanceUpdate } from '../../services/vacationAdvancePayroll.js';
 import { applyLoanDisbursements, releaseLoanDisbursements, guardDisbursementUpdate,
   stripDisbursementAmount, exposePayslipDisbursement } from '../../services/loanDisbursement.js';
@@ -46,7 +47,7 @@ export const getAll = async (req, res) => {
       orderBy: { [sortField]: desc ? 'desc' : 'asc' },
     });
 
-    res.json(exposePayslipDisbursement(payslips));
+    res.json(exposePayslipDisbursement(await withOvertime100(prisma, "payslip", payslips)));
 
   } catch (error) {
     console.error('Error obteniendo payslips', error);
@@ -69,7 +70,7 @@ export const getById = async (req, res) => {
       return res.status(403).json({ error: 'Acceso denegado al empleado' });
     }
 
-    res.json(exposePayslipDisbursement(payslip));
+    res.json(exposePayslipDisbursement((await withOvertime100(prisma, "payslip", [payslip]))[0]));
 
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -85,7 +86,8 @@ export const create = async (req, res) => {
     const payslip = await prisma.$transaction(async db => {
       await validateMedicalPayroll(db, [req.body]);
       await validateOvertimePaymentPolicy(db, [req.body]);
-      const created = await db.payslip.create({ data: stripDisbursementAmount(req.body) });
+      const created = await db.payslip.create({ data: stripOvertime100(stripDisbursementAmount(req.body)) });
+      await saveOvertime100(db, "payslip", created, req.body);
       const validated = { ...created, loan_disbursement: req.body.loan_disbursement,
         disbursement_paid_amount: req.body.disbursement_paid_amount, pending_payment_amount: req.body.pending_payment_amount };
       await applyLoanDisbursements(db, [validated]);
@@ -95,7 +97,7 @@ export const create = async (req, res) => {
       return created;
     }, { isolationLevel: "Serializable" });
 
-    res.status(201).json(exposePayslipDisbursement(payslip));
+    res.status(201).json(exposePayslipDisbursement((await withOvertime100(prisma, "payslip", [payslip]))[0]));
 
   } catch (error) {
     res.status(error.code === 'P2034' ? 409 : error.status || 500).json({ error: error.code === 'P2034' ? 'Los datos cambiaron. Actualice e intente nuevamente.' : error.message });
@@ -165,6 +167,7 @@ export const bulkCreate = async (req, res) => {
         overtime_hours: Number(p.overtime_hours || 0),
         overtime_hours_25: Number(p.overtime_hours_25 || 0),
         overtime_hours_35: Number(p.overtime_hours_35 || 0),
+        overtime_hours_100: Number(p.overtime_hours_100 || 0),
         base_salary: Number(p.base_salary || 0),
         family_allowance: Number(p.family_allowance || 0),
         activity_cost_amount: Number(p.activity_cost_amount || 0),
@@ -243,8 +246,9 @@ export const bulkCreate = async (req, res) => {
       for (let i = 0; i < formattedPayslips.length; i += chunkSize) {
         const chunk = formattedPayslips.slice(i, i + chunkSize);
         console.log(`insertando chunk ${i} - ${i + chunk.length}`);
-        await db.payslip.createMany({ data: chunk.map(stripDisbursementAmount) });
+        await db.payslip.createMany({ data: chunk.map(p => stripOvertime100(stripDisbursementAmount(p))) });
       }
+      for (const payslip of formattedPayslips) await saveOvertime100(db, "payslip", payslip, payslip);
       await applyLoanDisbursements(db, formattedPayslips);
       await applyLoanInstallments(db, formattedPayslips);
       await applyVacationAdvances(db, formattedPayslips);
@@ -262,7 +266,7 @@ export const bulkCreate = async (req, res) => {
     res.json({
       success: true,
       message: "Payslips creados correctamente",
-      data: exposePayslipDisbursement(result)
+      data: exposePayslipDisbursement(await withOvertime100(prisma, "payslip", result))
     });
 
   } catch (error) {
@@ -290,7 +294,8 @@ export const update = async (req, res) => {
     }
 
     const payslip = await prisma.$transaction(async db => {
-      const latest = await db.payslip.findUnique({ where: { id: req.params.id } });
+      const latestRow = await db.payslip.findUnique({ where: { id: req.params.id } });
+      const latest = latestRow ? (await withOvertime100(db, "payslip", [latestRow]))[0] : null;
       if (!latest) throw Object.assign(new Error('Payslip not found'), { status: 404 });
       if (!canAccessEmployee(req, latest.employee_id)) {
         throw Object.assign(new Error('Acceso denegado al empleado'), { status: 403 });
@@ -303,12 +308,13 @@ export const update = async (req, res) => {
       await validateMedicalPayroll(db, [{ ...latest, ...req.body }]);
       await validateOvertimePaymentPolicy(db, [{ ...latest, ...req.body }]);
       if (changesLoanSchedule(req.body)) await revertLoanInstallments(db, [latest.id]);
-      const updated = await db.payslip.update({ where: { id: req.params.id }, data: stripDisbursementAmount(req.body) });
+      const updated = await db.payslip.update({ where: { id: req.params.id }, data: stripOvertime100(stripDisbursementAmount(req.body)) });
+      await saveOvertime100(db, "payslip", updated, req.body);
       if (changesLoanSchedule(req.body)) await applyLoanInstallments(db, [updated]);
       return updated;
     }, { isolationLevel: 'Serializable' });
 
-    res.json(exposePayslipDisbursement(payslip));
+    res.json(exposePayslipDisbursement((await withOvertime100(prisma, "payslip", [payslip]))[0]));
 
   } catch (error) {
     res.status(error.code === 'P2034' ? 409 : error.status || 500).json({ error: error.code === 'P2034' ? 'Los datos cambiaron. Actualice e intente nuevamente.' : error.message });
@@ -382,7 +388,7 @@ export const bulkUpdate = async (req, res) => {
     }
 
     const result = await prisma.$transaction(async db => {
-      const latest = await db.payslip.findMany({ where: { id: { in: ids } } });
+      const latest = await withOvertime100(db, "payslip", await db.payslip.findMany({ where: { id: { in: ids } } }));
       if (latest.length !== ids.length) throw Object.assign(new Error('Una o más boletas no existen'), { status: 404 });
       if (latest.some(p => !canAccessEmployee(req, p.employee_id))) {
         throw Object.assign(new Error('Acceso denegado al empleado'), { status: 403 });
@@ -400,14 +406,15 @@ export const bulkUpdate = async (req, res) => {
       const result = [];
       for (const { id, ...data } of updates) {
         if (changesLoanSchedule(data)) await revertLoanInstallments(db, [id]);
-        const updated = await db.payslip.update({ where: { id }, data: stripDisbursementAmount(data) });
+        const updated = await db.payslip.update({ where: { id }, data: stripOvertime100(stripDisbursementAmount(data)) });
+        await saveOvertime100(db, "payslip", updated, data);
         if (changesLoanSchedule(data)) await applyLoanInstallments(db, [updated]);
         result.push(updated);
       }
       return result;
     }, { isolationLevel: 'Serializable' });
 
-    res.json({ success: true, data: exposePayslipDisbursement(result) });
+    res.json({ success: true, data: exposePayslipDisbursement(await withOvertime100(prisma, "payslip", result)) });
   } catch (error) {
     res.status(error.code === 'P2034' ? 409 : error.status || 500).json({ error: error.code === 'P2034' ? 'Los datos cambiaron. Actualice e intente nuevamente.' : error.message });
   }
@@ -425,7 +432,8 @@ export const remove = async (req, res) => {
     }
 
     await prisma.$transaction(async db => {
-      const latest = await db.payslip.findUnique({ where: { id: req.params.id } });
+      const latestRow = await db.payslip.findUnique({ where: { id: req.params.id } });
+      const latest = latestRow ? (await withOvertime100(db, "payslip", [latestRow]))[0] : null;
       if (!latest || !canAccessEmployee(req, latest.employee_id)) throw Object.assign(new Error('Acceso denegado a la boleta'), { status: 403 });
       await releaseVacationAdvances(db, [latest]);
       await releaseLoanDisbursements(db, [latest]);
@@ -456,7 +464,7 @@ export const filter = async (req, res) => {
       orderBy: { [field]: desc ? 'desc' : 'asc' }
     });
 
-    res.json(exposePayslipDisbursement(payslips));
+    res.json(exposePayslipDisbursement(await withOvertime100(prisma, "payslip", payslips)));
 
   } catch (error) {
     console.error('Error filtrando payslips', error);

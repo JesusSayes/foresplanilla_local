@@ -38,6 +38,8 @@ test('edición directa guarda marcación y tardanza juntas sin cambiar otras mé
   for (const [name, model] of Object.entries(context())) mockModel(t, name, model);
   mockModel(t, 'holiday', { findMany: async () => [] });
   let saved;
+  t.mock.method(prisma, '$transaction', async fn => fn(prisma));
+  t.mock.method(prisma, '$queryRawUnsafe', async () => []);
   mockModel(t, 'attendance_record', {
     findUnique: async () => record,
     update: async ({ data }) => { saved = { ...record, ...data }; return saved; },

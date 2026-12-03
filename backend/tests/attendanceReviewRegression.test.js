@@ -21,7 +21,7 @@ test('compensación: solicitante sin permiso de edición guarda incidencia y asi
   requireAnyPermission('attendance.edit', 'attendance.approve_compensations', 'attendance.manage')(req, denied, () => assert.fail('No debe editar asistencias'));
   assert.equal(denied.statusCode, 403);
   const writes = [];
-  t.mock.method(prisma, '$transaction', async fn => fn({
+  t.mock.method(prisma, '$transaction', async fn => fn({ $queryRawUnsafe: async () => [],
     attendance_incident: { findMany: async () => [], create: async ({ data }) => { writes.push('incident'); return data; } },
     attendance_record: {
       findUnique: async () => record,
@@ -39,7 +39,7 @@ for (const [name, changes, expected] of [
   ['tardanza excesiva', { late_minutes_to_adjust: 30 }, 400],
   ['sin minutos', { late_minutes_to_adjust: 0, hours_to_adjust: 0 }, 400],
 ]) test(`compensación rechaza ${name}`, async t => {
-  t.mock.method(prisma, '$transaction', async fn => fn({ attendance_record: { findUnique: async () => record }, attendance_incident: { findMany: async () => [], create: async () => assert.fail('No debe escribir') } }));
+  t.mock.method(prisma, '$transaction', async fn => fn({ $queryRawUnsafe: async () => [], attendance_record: { findUnique: async () => record }, attendance_incident: { findMany: async () => [], create: async () => assert.fail('No debe escribir') } }));
   const req = request(); Object.assign(req.body, changes);
   const res = response(); await createIncident(req, res); assert.equal(res.statusCode, expected);
 });
@@ -58,7 +58,7 @@ for (const date of ['2026-09-21', { $gte: '2026-09-20', $lte: '2026-09-27' }, un
       assert.equal(alertWhere.date.gte.toISOString().slice(0, 10), typeof date === 'string' ? date : date.$gte);
       assert.equal(alertWhere.date.lte.toISOString().slice(0, 10), typeof date === 'string' ? date : date.$lte);
     } else assert.equal(alertWhere.date, undefined);
-    t.mock.method(prisma, '$transaction', async fn => fn({ attendance_record: { findMany: async ({ where }) => { assert.deepEqual(where, { ...alertWhere, status: 'Vacaciones' }); return []; } } }));
+    t.mock.method(prisma, '$transaction', async fn => fn({ $queryRawUnsafe: async () => [], attendance_record: { findMany: async ({ where }) => { assert.deepEqual(where, { ...alertWhere, status: 'Vacaciones' }); return []; } } }));
     const vacations = response(); await correctVacationWeekends(req, vacations); assert.equal(vacations.statusCode, 200);
   });
 }
@@ -73,7 +73,7 @@ for (const status of ['Autorizado', 'Descartado', 'Rechazado']) test(`dos actual
   const reviewed = { id: 'reviewed', overtime_hours: 0.2, status, resolution_notes: 'Decisión original' };
   const alerts = [reviewed, { id: 'duplicate', overtime_hours: 0.2, status: 'Pendiente' }];
   const writes = [];
-  t.mock.method(prisma, '$transaction', async fn => fn({
+  t.mock.method(prisma, '$transaction', async fn => fn({ $queryRawUnsafe: async () => [],
     attendance_record: { findUnique: async () => record },
     overtime_alert: {
       findMany: async () => alerts,

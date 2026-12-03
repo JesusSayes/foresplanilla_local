@@ -18,8 +18,8 @@ export const sumIncomesByCategory = (incomes, category) => {
 // categoría, nombre o fórmula. Un concepto se considera de horas extras cuando
 // cumple CUALQUIERA de estas condiciones:
 //   - concept_category normalizado es "horas extras".
-//   - concept_name corresponde a "Horas Extras al 25%" o "Horas Extras al 35%".
-//   - calculation_formula contiene horas_extras_25 u horas_extras_35.
+//   - concept_name corresponde a "Horas Extras al 25%", "al 35%" o "al 100%".
+//   - calculation_formula contiene horas_extras_25, horas_extras_35 u horas_extras_100.
 // Evita que un concepto quede fuera del campo overtime_pay solo porque su
 // concept_category no sea exactamente "Horas Extras".
 export const sumOvertimeIncomes = (incomes) => {
@@ -32,8 +32,10 @@ export const sumOvertimeIncomes = (incomes) => {
       return cat === "horas extras"
         || name === "horas extras al 25%"
         || name === "horas extras al 35%"
+        || name === "horas extras al 100%"
         || formula.includes("horas_extras_25")
-        || formula.includes("horas_extras_35");
+        || formula.includes("horas_extras_35")
+        || formula.includes("horas_extras_100");
     })
     .reduce((sum, c) => sum + safePayrollNumber(c.calculated_amount), 0);
 };

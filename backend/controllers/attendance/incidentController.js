@@ -1,3 +1,4 @@
+import { withOvertime100 } from "../../services/overtime100Fields.js";
 import { splitMedicalFields, withMedicalFields, saveMedicalFields } from '../../services/medicalIncidentFields.js';
 import { compensationMinutes } from '../../services/compensationOvertime.js';
 import { attendanceDateFilter } from '../../utils/attendanceDateFilter.js';
@@ -43,7 +44,8 @@ const validateCompensationBalance = async (tx, data, excludeId) => {
   const reservedMinutes = reservations.reduce((sum, item) => sum + compensationMinutes(item), 0);
   const late = Number(data.late_minutes_to_adjust || 0);
   const hours = Number(data.hours_to_adjust || 0);
-  const availableMinutes = Math.round((Number(record.overtime_hours_25 || 0) + Number(record.overtime_hours_35 || 0)) * 60);
+  const extendedRecord = (await withOvertime100(tx, "attendance_record", [record]))[0];
+  const availableMinutes = Math.round((Number(record.overtime_hours_25 || 0) + Number(record.overtime_hours_35 || 0) + extendedRecord.overtime_hours_100) * 60);
   if (!Number.isInteger(late) || late < 0 || !Number.isFinite(hours) || hours < 0 ||
       (late === 0 && hours === 0) || late > Math.max(0, Number(record.late_minutes || 0) - reservedLate) ||
       Math.round(hours * 60) > Math.max(0, availableMinutes - reservedMinutes)) {
@@ -53,6 +55,8 @@ const validateCompensationBalance = async (tx, data, excludeId) => {
   const requestedMinutes = Math.round(hours * 60);
   const available25 = Math.max(0, Math.round(Number(record.overtime_hours_25 || 0) * 60) - reservedMinutes);
   data.overtime_minutes_25 = Math.min(requestedMinutes, available25);
+  // El segundo saldo conserva el remanente (35% y 100%); el consumo usa el total
+  // de minutos y descuenta las tasas en orden, sin recalcular importes aquí.
   data.overtime_minutes_35 = requestedMinutes - data.overtime_minutes_25;
   return record;
 };

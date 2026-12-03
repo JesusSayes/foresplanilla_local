@@ -313,7 +313,8 @@ export function buildBoletaInner({ payslip, employee, company, afpName = "", con
   const sobret  = toHorasMinutos(payslip.overtime_hours || 0);
   const sobret25 = toHorasMinutos(payslip.overtime_hours_25 || 0);
   const sobret35 = toHorasMinutos(payslip.overtime_hours_35 || 0);
-  const hasOvertimeSplit = safePayrollNumber(payslip.overtime_hours_25) > 0 || safePayrollNumber(payslip.overtime_hours_35) > 0;
+  const sobret100 = toHorasMinutos(payslip.overtime_hours_100 || 0);
+  const hasOvertimeSplit = safePayrollNumber(payslip.overtime_hours_25) > 0 || safePayrollNumber(payslip.overtime_hours_35) > 0 || safePayrollNumber(payslip.overtime_hours_100) > 0;
 
   const conceptRow = (code, label, ing, desc) =>
     `<tr><td class="c-code">${escapeHtml(code)}</td><td class="c-lbl">${escapeHtml(label)}</td><td class="c-ing">${ing !== "" ? `S/ ${ing}` : ""}</td><td class="c-des">${desc !== "" ? `S/ ${desc}` : ""}</td><td class="c-net"></td></tr>`;
@@ -433,7 +434,7 @@ export function buildBoletaInner({ payslip, employee, company, afpName = "", con
           <td>${jornada.horas}</td>
           <td>${jornada.minutos}</td>
         </tr>
-        ${hasOvertimeSplit ? `<tr><td colspan="4" style="font-size:6.5pt;text-align:right;color:#475569;">Sobretiempo: HE 25% ${sobret25.horas}h ${sobret25.minutos}m · HE 35% ${sobret35.horas}h ${sobret35.minutos}m</td><td colspan="2" style="font-size:6.5pt;text-align:center;color:#475569;">Total: ${sobret.horas}h ${sobret.minutos}m</td></tr>` : ""}
+        ${hasOvertimeSplit ? `<tr><td colspan="4" style="font-size:6.5pt;text-align:right;color:#475569;">Sobretiempo: HE 25% ${sobret25.horas}h ${sobret25.minutos}m · HE 35% ${sobret35.horas}h ${sobret35.minutos}m${safePayrollNumber(payslip.overtime_hours_100) > 0 ? ` · HE 100% ${sobret100.horas}h ${sobret100.minutos}m` : ""}</td><td colspan="2" style="font-size:6.5pt;text-align:center;color:#475569;">Total: ${sobret.horas}h ${sobret.minutos}m</td></tr>` : ""}
       </thead>
     </table>
 
@@ -534,7 +535,8 @@ export default function PayslipPreview({ payslip, employee, companyInfo, showPri
   const sobret  = toHorasMinutos(payslip.overtime_hours || 0);
   const sobret25 = toHorasMinutos(payslip.overtime_hours_25 || 0);
   const sobret35 = toHorasMinutos(payslip.overtime_hours_35 || 0);
-  const hasOvertimeSplit = safePayrollNumber(payslip.overtime_hours_25) > 0 || safePayrollNumber(payslip.overtime_hours_35) > 0;
+  const sobret100 = toHorasMinutos(payslip.overtime_hours_100 || 0);
+  const hasOvertimeSplit = safePayrollNumber(payslip.overtime_hours_25) > 0 || safePayrollNumber(payslip.overtime_hours_35) > 0 || safePayrollNumber(payslip.overtime_hours_100) > 0;
 
   // Totales calculados desde los ítems mostrados (garantiza consistencia)
   const totalIngresosDisplay = ingresos.reduce((s, r) => s + Math.abs(r.amount), 0);
@@ -679,6 +681,12 @@ export default function PayslipPreview({ payslip, employee, companyInfo, showPri
                       <span className="text-amber-600">25%: {sobret25.horas}h {sobret25.minutos}m</span>
                       <span className="mx-1 text-slate-300">·</span>
                       <span className="text-orange-600">35%: {sobret35.horas}h {sobret35.minutos}m</span>
+                      {safePayrollNumber(payslip.overtime_hours_100) > 0 && (
+                        <>
+                          <span className="mx-1 text-slate-300">·</span>
+                          <span className="text-emerald-600">100%: {sobret100.horas}h {sobret100.minutos}m</span>
+                        </>
+                      )}
                     </div>
                   )}
                 </td>

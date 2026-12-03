@@ -631,19 +631,42 @@ export const getEffectiveLateMinutes = (record, enableCompensation) => {
 export const getEffectiveOvertime = (record, enableCompensation) => {
   const ot25 = Number(record?.overtime_hours_25 || 0);
   const ot35 = Number(record?.overtime_hours_35 || 0);
-  if (!enableCompensation) return { overtime_hours_25: ot25, overtime_hours_35: ot35 };
+  const ot100 = Number(record?.overtime_hours_100 || 0);
+  const base = { overtime_hours_25: ot25, overtime_hours_35: ot35, overtime_hours_100: ot100 };
+  if (!enableCompensation) return base;
   const compMin = record?.tardiness_compensation_status === "Activa"
     ? (record.tardiness_compensation_minutes || 0)
     : 0;
-  if (compMin <= 0) return { overtime_hours_25: ot25, overtime_hours_35: ot35 };
+  if (compMin <= 0) return base;
   const compHours = compMin / 60;
   const deduct25 = Math.min(ot25, compHours);
   const remainingComp = compHours - deduct25;
   const deduct35 = Math.min(ot35, remainingComp);
+  const deduct100 = Math.min(ot100, remainingComp - deduct35);
   return {
     overtime_hours_25: Math.max(0, ot25 - deduct25),
     overtime_hours_35: Math.max(0, ot35 - deduct35),
+    overtime_hours_100: Math.max(0, ot100 - deduct100),
   };
+};
+
+/**
+ * Horas extras netas de una tasa (25, 35 o 100) después de descontar horas
+ * pendientes de compensar. El descuento se aplica siempre en el mismo orden
+ * (primero 25%, luego 35% y por último 100%) para que las tres tasas se
+ * comporten igual en las vistas y reportes de asistencia.
+ */
+export const getNetOvertimeHours = (record, pendingCompHours, rate) => {
+  const rates = [25, 35, 100];
+  let remaining = Math.max(0, Number(pendingCompHours) || 0);
+  const values = {};
+  rates.forEach((r) => { values[r] = Number(record?.[`overtime_hours_${r}`] || 0); });
+  rates.forEach((r) => {
+    const deducted = remaining > 0 ? Math.min(values[r], remaining) : 0;
+    values[r] -= deducted;
+    remaining -= deducted;
+  });
+  return values[rate] ?? 0;
 };
 
 /**

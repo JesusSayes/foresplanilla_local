@@ -23,6 +23,7 @@ import PermissionGuard from "../components/PermissionGuard";
 import { updateEmployeeStatuses } from "../components/employees/EmployeeStatusUpdater";
 import LoanInstallmentsEditor from "@/components/loans/LoanInstallmentsEditor";
 import LoanConceptSelect from "@/components/loans/LoanConceptSelect";
+import LoanTypeConceptsCard from "@/components/loans/LoanTypeConceptsCard";
 import { MAX_LOAN_INSTALLMENTS } from "@/lib/loanPayroll";
 import {
   DEBT_ORIGINS,
@@ -671,48 +672,11 @@ export default function LoanManagement() {
           )}
 
           {/* Conceptos por tipo de préstamo: se configuran una vez y se heredan */}
-          <Card className="border-0 shadow-lg mb-6">
-            <details>
-              <summary className="cursor-pointer p-6 font-bold">Conceptos de préstamos por tipo</summary>
-            <CardHeader className="border-b bg-slate-50/50">
-              <p className="text-sm text-slate-600 mt-1">
-                Personal, Escolar y Vacaciones clasifican el préstamo y pueden usar los mismos conceptos.
-                Las cuotas de dinero y de compra pueden compartir un único concepto de descuento.
-                Esta configuración se hereda solo al registrar préstamos nuevos; los existentes se editan individualmente.
-              </p>
-            </CardHeader>
-            <CardContent className="p-6 space-y-3">
-              {loanTypes.length === 0 ? (
-                <p className="text-sm text-slate-500">No hay tipos de préstamo registrados.</p>
-              ) : loanTypes.map(type => (
-                <div key={type.id} className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end border border-slate-200 rounded-lg p-3">
-                  <p className="text-sm font-semibold text-slate-900">{type.name}</p>
-                  <LoanConceptSelect
-                    label="Entrega del capital"
-                    conceptFunction="prestamo_entrega"
-                    catalog={conceptCatalog}
-                    value={type.disbursement_concept_id}
-                    onChange={(v) => updateLoanTypeConceptsMutation.mutate({ id: type.id, data: { disbursement_concept_id: v } })}
-                  />
-                  <LoanConceptSelect
-                    label="Cuota de dinero"
-                    conceptFunction="prestamo_cuota"
-                    catalog={conceptCatalog}
-                    value={type.installment_concept_id}
-                    onChange={(v) => updateLoanTypeConceptsMutation.mutate({ id: type.id, data: { installment_concept_id: v } })}
-                  />
-                  <LoanConceptSelect
-                    label="Cuota de compra"
-                    conceptFunction="compra_cuota"
-                    catalog={conceptCatalog}
-                    value={type.purchase_concept_id}
-                    onChange={(v) => updateLoanTypeConceptsMutation.mutate({ id: type.id, data: { purchase_concept_id: v } })}
-                  />
-                </div>
-              ))}
-            </CardContent>
-            </details>
-          </Card>
+          <LoanTypeConceptsCard
+            loanTypes={loanTypes}
+            catalog={conceptCatalog}
+            onUpdate={(id, data) => updateLoanTypeConceptsMutation.mutate({ id, data })}
+          />
 
           <Card className="border-0 shadow-lg mb-6">
             <CardHeader className="border-b bg-slate-50/50">

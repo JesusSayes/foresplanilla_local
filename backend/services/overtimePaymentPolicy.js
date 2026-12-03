@@ -6,7 +6,7 @@ export const isValidOvertimePaymentMode = value => ['payment', 'compensation_onl
 
 const hasOvertimeIncome = payslip => {
   // Estas son las HE liquidadas en la boleta, no el saldo de asistencia.
-  if (['overtime_pay', 'overtime_hours', 'overtime_hours_25', 'overtime_hours_35']
+  if (['overtime_pay', 'overtime_hours', 'overtime_hours_25', 'overtime_hours_35', 'overtime_hours_100']
     .some(field => Number(payslip[field] || 0) !== 0)) return true;
   let summary = payslip.calculation_summary;
   if (typeof summary === 'string') {
@@ -17,8 +17,8 @@ const hasOvertimeIncome = payslip => {
     const name = normalize(item.name);
     const formula = normalize(item.formula);
     const isOvertime = normalize(item.concept_category) === 'horas extras' ||
-      name === 'horas extras al 25%' || name === 'horas extras al 35%' ||
-      formula.includes('horas_extras_25') || formula.includes('horas_extras_35');
+      name === 'horas extras al 25%' || name === 'horas extras al 35%' || name === 'horas extras al 100%' ||
+      formula.includes('horas_extras_25') || formula.includes('horas_extras_35') || formula.includes('horas_extras_100');
     return isOvertime && Number(item.amount || 0) !== 0;
   });
 };
@@ -42,12 +42,14 @@ export async function validateOvertimePaymentPolicy(db, payslips) {
     }
     const authorizedIds = authorizationByPeriod.get(periodKey);
     const records = await db.$queryRawUnsafe(
-      `SELECT id, overtime_hours_25, overtime_hours_35 FROM attendance_record
+      `SELECT id, overtime_hours_25, overtime_hours_35, COALESCE((to_jsonb(a)->>'overtime_hours_100')::numeric, 0) AS overtime_hours_100 FROM attendance_record a
         WHERE employee_id = $1 AND date BETWEEN $2::date AND $3::date
           AND COALESCE(overtime_destination, 'pago') = 'pago' AND overtime_authorized = true
           AND COALESCE(status, '') <> 'Vacaciones' FOR SHARE`, payslip.employee_id, from, to);
     const manual = await db.$queryRawUnsafe(
-      `SELECT m.attendance_record_id, m.overtime_hours_25, m.overtime_minutes_25, m.overtime_hours_35, m.overtime_minutes_35
+      `SELECT m.attendance_record_id, m.overtime_hours_25, m.overtime_minutes_25, m.overtime_hours_35, m.overtime_minutes_35,
+              COALESCE((to_jsonb(m)->>'overtime_hours_100')::numeric, 0) AS overtime_hours_100,
+              COALESCE((to_jsonb(m)->>'overtime_minutes_100')::numeric, 0) AS overtime_minutes_100
          FROM horasextrasmanual m
         WHERE m.employee_id = $1 AND m.month = $2 AND m.year = $3 AND m.payroll_type = $4
           AND m.status = 'Activo' AND COALESCE(m.overtime_destination, 'pago') = 'pago'
@@ -59,10 +61,11 @@ export async function validateOvertimePaymentPolicy(db, payslips) {
     const payable = [...records.filter(r => authorizedIds.has(r.id)),
       ...manual.filter(r => authorizedIds.has(r.attendance_record_id))];
     const allowed = rate => payable.reduce((sum, r) => sum + Number(r[`overtime_hours_${rate}`] || 0) + Number(r[`overtime_minutes_${rate}`] || 0) / 60, 0);
-    const h25 = allowed(25), h35 = allowed(35);
+    const h25 = allowed(25), h35 = allowed(35), h100 = allowed(100);
     if (Number(payslip.overtime_hours_25 || 0) > h25 + 0.011 ||
         Number(payslip.overtime_hours_35 || 0) > h35 + 0.011 ||
-        Number(payslip.overtime_hours || 0) > h25 + h35 + 0.011 || h25 + h35 === 0) {
+        Number(payslip.overtime_hours_100 || 0) > h100 + 0.011 ||
+        Number(payslip.overtime_hours || 0) > h25 + h35 + h100 + 0.011 || h25 + h35 + h100 === 0) {
       throw Object.assign(new Error('Las HE de la boleta exceden las jornadas autorizadas para pago; revise la autorización del horario o la excepción aprobada por día, excluya las destinadas solo para compensación y recalcule.'), { status: 409, code: 'OVERTIME_COMPENSATION_ONLY' });
     }
   }

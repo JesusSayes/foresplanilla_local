@@ -112,6 +112,7 @@ export default async function(req: Request): Promise<Response> {
         is_absent: false,
         overtime_hours_25: 0,
         overtime_hours_35: 0,
+        overtime_hours_100: 0,
         worked_hours: 0,
         regular_hours: 0,
         status: "Vacaciones",

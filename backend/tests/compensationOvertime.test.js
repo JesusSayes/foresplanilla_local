@@ -14,7 +14,7 @@ for (const [name, reservations, hours, expected] of [
   ['descuenta reservas antiguas', [{ hours_to_adjust: 0.75 }], 1, [15, 45]],
   ['conserva minutos exactos', [], 1 / 60, [1, 0]],
 ]) test(name, async t => {
-  t.mock.method(prisma, '$transaction', async fn => fn({
+  t.mock.method(prisma, '$transaction', async fn => fn({ $queryRawUnsafe: async () => [],
     attendance_record: { findUnique: async () => record, update: async () => ({}) },
     attendance_incident: { findMany: async () => reservations, create: async ({ data }) => {
       assert.deepEqual([data.overtime_minutes_25, data.overtime_minutes_35], expected);
@@ -32,7 +32,7 @@ test('editar recalcula el desglose sin confiar en los minutos enviados', async t
   const original = prisma.attendance_incident;
   prisma.attendance_incident = { findUnique: async () => ({ ...incident, id: 'i1' }) };
   t.after(() => { prisma.attendance_incident = original; });
-  t.mock.method(prisma, '$transaction', async fn => fn({
+  t.mock.method(prisma, '$transaction', async fn => fn({ $queryRawUnsafe: async () => [],
     attendance_record: { findUnique: async () => record },
     attendance_incident: { findMany: async () => [], update: async ({ data }) => {
       assert.equal(data.overtime_minutes_25, 30);

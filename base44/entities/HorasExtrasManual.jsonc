@@ -57,6 +57,16 @@
       "default": 0,
       "description": "Minutos extras manuales al 35% (0-59)"
     },
+    "overtime_hours_100": {
+      "type": "number",
+      "default": 0,
+      "description": "Horas extras manuales al 100% (parte entera en horas). Mismo ciclo de vida que las de 25% y 35%: se suman a la planilla, a los reportes y a la compensaci\u00f3n."
+    },
+    "overtime_minutes_100": {
+      "type": "integer",
+      "default": 0,
+      "description": "Minutos extras manuales al 100% (0-59)"
+    },
     "overtime_destination": {
       "type": "string",
       "enum": [

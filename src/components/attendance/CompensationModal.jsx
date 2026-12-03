@@ -165,7 +165,7 @@ export default function CompensationModal({
           const heMinutes = Math.max(
             0,
             Math.round(
-              (Number(record?.overtime_hours_25 ?? 0) + Number(record?.overtime_hours_35 ?? 0)) * 60
+              (Number(record?.overtime_hours_25 ?? 0) + Number(record?.overtime_hours_35 ?? 0) + Number(record?.overtime_hours_100 ?? 0)) * 60
             ) - (reservedByDate.overtime[dateStr] || 0)
           );
           days.push({
@@ -203,7 +203,7 @@ export default function CompensationModal({
         const heMinutes = Math.max(
           0,
           Math.round(
-            (Number(record?.overtime_hours_25 ?? 0) + Number(record?.overtime_hours_35 ?? 0)) * 60
+            (Number(record?.overtime_hours_25 ?? 0) + Number(record?.overtime_hours_35 ?? 0) + Number(record?.overtime_hours_100 ?? 0)) * 60
           ) - (reservedByDate.overtime[dateStr] || 0)
         );
         days.push({
@@ -230,7 +230,7 @@ export default function CompensationModal({
     for (const record of nextPeriodRecords) {
       const date = String(record.date || "").slice(0, 10);
       if (record.employee_id !== employee.id || date <= periodEnd || date > overtimeWindowEnd) continue;
-      const available = Math.max(0, Math.round((Number(record.overtime_hours_25 || 0) + Number(record.overtime_hours_35 || 0)) * 60) - (reservedByDate.overtime[date] || 0));
+      const available = Math.max(0, Math.round((Number(record.overtime_hours_25 || 0) + Number(record.overtime_hours_35 || 0) + Number(record.overtime_hours_100 || 0)) * 60) - (reservedByDate.overtime[date] || 0));
       days.push({
         date, record, hasRecord: true, scheduleTimes: null,
         workedHours: Number(record.worked_hours || 0), lateMinutes: 0,
@@ -279,7 +279,7 @@ export default function CompensationModal({
     const overtimeHours = Math.max(
       0,
       allEmployeeRecords.reduce(
-        (s, r) => s + (Number(r.overtime_hours_25 ?? 0)) + (Number(r.overtime_hours_35 ?? 0)),
+        (s, r) => s + (Number(r.overtime_hours_25 ?? 0)) + (Number(r.overtime_hours_35 ?? 0)) + Number(r.overtime_hours_100 ?? 0),
         0
       ) - reservedUsedTotalMin / 60
     );

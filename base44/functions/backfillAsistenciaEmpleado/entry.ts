@@ -186,6 +186,7 @@ Deno.serve(async (req) => {
         regular_hours:       worked,
         overtime_hours_25:   0,
         overtime_hours_35:   0,
+        overtime_hours_100:  0,
         is_late:             false,
         late_minutes:        0,
         is_absent:           false,

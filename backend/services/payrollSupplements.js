@@ -41,10 +41,10 @@ export function validateSupplement(name, body, creating = false) {
   for (const field of ['month', 'payment_period_month']) if (field in data && (!Number.isInteger(data[field]) || data[field] < 1 || data[field] > 12)) throw badRequest('Mes inválido');
   for (const field of ['year', 'payment_period_year', 'gratification_year']) if (field in data && (!Number.isInteger(data[field]) || data[field] < 1900 || data[field] > 9999)) throw badRequest('Año inválido');
   for (const field of ['amount', 'days_sold', 'uit_amount']) if (field in data && !(data[field] > 0)) throw badRequest(`${field} debe ser mayor a cero`);
-  for (const field of ['overtime_minutes_25', 'overtime_minutes_35']) if (field in data && data[field] >= 60) throw badRequest('Minutos fuera de rango');
+  for (const field of ['overtime_minutes_25', 'overtime_minutes_35', 'overtime_minutes_100']) if (field in data && data[field] >= 60) throw badRequest('Minutos fuera de rango');
   if (name === 'HorasExtrasManual' && creating) {
     if (!data.reason?.trim()) throw badRequest('El motivo es obligatorio');
-    if (!['overtime_hours_25', 'overtime_minutes_25', 'overtime_hours_35', 'overtime_minutes_35'].some(field => data[field] > 0)) throw badRequest('Ingrese horas extras');
+    if (!['overtime_hours_25', 'overtime_minutes_25', 'overtime_hours_35', 'overtime_minutes_35', 'overtime_hours_100', 'overtime_minutes_100'].some(field => data[field] > 0)) throw badRequest('Ingrese horas extras');
   }
   if (name === 'QuintaCategoriaConfig' && (creating || 'tax_brackets' in data)) {
     const brackets = data.tax_brackets;

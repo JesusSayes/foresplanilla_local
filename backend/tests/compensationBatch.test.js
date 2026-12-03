@@ -15,7 +15,7 @@ function harness(t, { fail = false, previous = [] } = {}) {
   prisma.$transaction = async (fn, options) => {
     assert.equal(options.isolationLevel, 'Serializable');
     let draft = structuredClone(saved); const pendingMarks = [];
-    const result = await fn({
+    const result = await fn({ $queryRawUnsafe: async () => [],
       attendance_incident: {
         findMany: async ({ where }) => where.codigo_solicitud
           ? draft.filter(row => row.codigo_solicitud === where.codigo_solicitud)

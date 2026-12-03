@@ -14,6 +14,7 @@ const setup = (t, mode = 'compensation_only', currentRecord = record, scheduleAu
   const writes = [];
   const db = {
     $queryRawUnsafe: async (sql, id) => {
+      if (sql.includes("to_jsonb(r)")) return id.map(id => ({ id, overtime_hours_100: currentRecord.overtime_hours_100 || 0 }));
       assert.match(sql, /FOR SHARE/);
       if (sql.includes('FROM employee')) return id.map(employeeId => ({ id: employeeId, department_name: 'Área de prueba' }));
       if (sql.includes('FROM work_schedule')) return [{ department_name: 'Área de prueba', is_active: true, overtime_authorized: scheduleAuthorized }];
@@ -25,6 +26,7 @@ const setup = (t, mode = 'compensation_only', currentRecord = record, scheduleAu
       assert.match(sql, /overtime_authorized = true/);
       return mode === 'payment' || id === 'e2' ? [{ id: `a-${id}`, overtime_hours_25: 2, overtime_hours_35: 1 }] : [];
     },
+    $executeRawUnsafe: async () => 1,
     payslip: {
       findUnique: async () => currentRecord,
       findMany: async () => [currentRecord],
@@ -35,6 +37,7 @@ const setup = (t, mode = 'compensation_only', currentRecord = record, scheduleAu
     },
   };
   model(t, 'payslip', db.payslip);
+  t.mock.method(prisma, '$queryRawUnsafe', db.$queryRawUnsafe);
   t.mock.method(prisma, '$transaction', async fn => fn(db));
   return { db, writes };
 };

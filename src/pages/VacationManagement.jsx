@@ -190,6 +190,7 @@ export default function VacationManagement() {
         regular_hours: 8,
         overtime_hours_25: 0,
         overtime_hours_35: 0,
+        overtime_hours_100: 0,
         overtime_authorized: false,
         is_late: false,
         late_minutes: 0,

@@ -167,6 +167,8 @@
         "format": "date",
         "description": "Fecha de la jornada a la que corresponden las horas extras manuales (para identificar la jornada cuando no hay attendance_record_id)"
       },
+      "overtime_hours_100": { "type": "number", "default": 0 },
+      "overtime_minutes_100": { "type": "integer", "default": 0 },
       "overtime_destination": {
         "type": "string",
         "enum": [

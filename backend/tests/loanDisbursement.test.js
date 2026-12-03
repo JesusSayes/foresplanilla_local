@@ -29,6 +29,7 @@ function database(initialLoans = [loan]) {
   const db = {
     async $queryRawUnsafe(sql, ...params) {
       queries.push({ sql, params });
+      if (sql.includes('to_jsonb(r)')) return state.payslips.filter(p => params[0].includes(p.id));
       if (sql.includes('public.payroll_concept')) return [structuredClone(capitalConcept)];
       if (sql.includes('public.payslip')) return structuredClone(state.payslips.filter(p => p.id === params[0]));
       assert.ok(sql.includes('public.loan'));
@@ -37,7 +38,9 @@ function database(initialLoans = [loan]) {
     },
     async $executeRawUnsafe(sql, ...params) {
       queries.push({ sql, params });
-      if (sql.includes('UPDATE public.payslip')) {
+      if (sql.includes('SET overtime_hours_100')) {
+        state.payslips.find(p => p.id === params[0]).overtime_hours_100 = params[1];
+      } else if (sql.includes('UPDATE public.payslip')) {
         if (sql.includes('calculation_summary = $2')) Object.assign(state.payslips.find(p => p.id === params[0]), { calculation_summary: JSON.parse(params[1]), disbursement_paid_amount: params[2], pending_payment_amount: params[3] });
         else Object.assign(state.payslips.find(p => p.id === params[0]), { loan_disbursement: params[1], calculation_summary: JSON.parse(params[2]), disbursement_paid_amount: params[3], pending_payment_amount: params[4] });
       } else if (sql.includes('disbursement_payslip_id = NULL')) {
@@ -179,6 +182,7 @@ test('ediciones protegen importe, snapshot, identidad y asociaciones internas', 
 test('bulk local: persistencia y rollback completo ante préstamo usado por otra boleta', async t => {
   const mem = database();
   t.mock.method(prisma, '$transaction', mem.transaction);
+  t.mock.method(prisma, '$queryRawUnsafe', mem.db.$queryRawUnsafe);
   const oldPayslip = prisma.payslip; prisma.payslip = mem.db.payslip;
   t.after(() => { prisma.payslip = oldPayslip; });
   const req = { accessibleEmployeeIds: ['e1'], query: {}, body: [slip()] };
