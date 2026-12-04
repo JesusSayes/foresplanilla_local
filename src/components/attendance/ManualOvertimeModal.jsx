@@ -147,11 +147,17 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
     journeyIssues.push(
       `Hay ${journeyRecords.length} registros de asistencia para el ${journeyDate}: seleccione la jornada correcta.`
     );
-  } else if (destination === "pago" && !journeyAuthorized) {
-    journeyIssues.push(
-      "El horario vigente en esta fecha no autoriza horas extras: actualice la autorización en la gestión de horarios o registre las horas con destino Compensación."
-    );
   }
+
+  // Registrar horas y autorizarlas son pasos distintos: se pueden registrar horas con
+  // destino "Pago" en una jornada aún no autorizada. Quedan como HE sin autorizar y no
+  // se pagan hasta que la jornada se autorice (no se autoriza al elegir "Pago").
+  const pendingAuthorization = destination === "pago" && !journeyAuthorized;
+  // Horas detectadas automáticamente en la jornada seleccionada: el registro manual
+  // documenta la jornada y reemplaza ese importe en la planilla (no se suman dos veces).
+  const journeyAutoHours = journey
+    ? Number(journey.overtime_hours_25 || 0) + Number(journey.overtime_hours_35 || 0) + Number(journey.overtime_hours_100 || 0)
+    : 0;
 
   const activeRecords = existingRecords.filter(r => r.status === "Activo");
 
@@ -226,12 +232,9 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
         });
       }
 
-      // Si el horario vigente autoriza horas extras y la jornada se generó con el
-      // horario anterior, se alinea la jornada para que las horas se paguen en
-      // planilla (la autorización proviene del horario, no del registro manual).
-      if (destination === "pago" && journey && journey.overtime_authorized !== true && scheduleAuth.authorized) {
-        await base44.entities.AttendanceRecord.update(journey.id, { overtime_authorized: true });
-      }
+      // Registrar horas NO autoriza la jornada: guardar este formulario nunca modifica
+      // overtime_authorized. La autorización se hace en la jornada (Aceptar HE de la
+      // alerta de horas extras) o mediante el horario vigente que autoriza horas extras.
 
       await base44.entities.HorasExtrasManual.create({
         employee_id: employee.id,
@@ -400,6 +403,11 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
                   </Badge>
                 </div>
               </div>
+              {journeyAutoHours > 0 && (
+                <p className="mt-2 text-xs text-slate-600">
+                  La jornada ya tiene {formatHM(journeyAutoHours)} de horas extras detectadas: el registro manual documenta la jornada y reemplaza ese importe en la planilla (no se suman dos veces).
+                </p>
+              )}
             </div>
           )}
           {journeyRecords.length > 1 && (
@@ -452,6 +460,16 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
                   ))}
                 </ul>
               </div>
+            </div>
+          )}
+
+          {/* Aviso: registrar horas no es autorizarlas */}
+          {pendingAuthorization && journeyIssues.length === 0 && (
+            <div className="p-3 bg-amber-50 border border-amber-300 rounded-lg flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <p className="text-xs text-amber-800">
+                La jornada del <strong>{journeyDate}</strong> aún no está autorizada para pago. Puede registrar las horas: quedan como <strong>HE sin autorizar</strong> y no se pagarán en la planilla hasta que autorice la jornada en <strong>Asistencia → Horas Extras → pestaña Pendientes → Aceptar HE</strong>, o active la autorización de horas extras en el horario vigente (Gestión Horarios). Elegir “Pago” no autoriza las horas.
+              </p>
             </div>
           )}
 
