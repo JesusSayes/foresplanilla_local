@@ -51,8 +51,8 @@ test('pago 100% exige jornada autorizada y limita horas automáticas y manuales'
     if (sql.includes('horasextrasmanual')) return [{ attendance_record_id: 'r1', overtime_minutes_100: 30 }];
     return [{ id: 'r1', overtime_hours_100: 1 }];
   } };
-  const slip = { employee_id: 'e1', year: 2026, month: 12, overtime_hours_100: 1.5, overtime_hours: 1.5 };
+  const slip = { employee_id: 'e1', year: 2026, month: 12, overtime_hours_100: 0.5, overtime_hours: 0.5 };
   await validateOvertimePaymentPolicy(db, [slip]);
-  await assert.rejects(validateOvertimePaymentPolicy(db, [{ ...slip, overtime_hours_100: 2 }]), { status: 409 });
+  await assert.rejects(validateOvertimePaymentPolicy(db, [{ ...slip, overtime_hours_100: 1.5, overtime_hours: 1.5 }]), { status: 409 });
   await assert.rejects(validateOvertimePaymentPolicy({ $queryRawUnsafe: async () => [] }, [slip]), { status: 409 });
 });

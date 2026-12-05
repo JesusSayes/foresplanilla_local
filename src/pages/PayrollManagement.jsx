@@ -43,6 +43,7 @@ import {
   isFullDayUnpaidLeaveRecord,
 } from "@/lib/attendanceReconciliation";
 import { createScheduleDayResolver } from "@/lib/workScheduleResolver";
+import { sumPayableOvertime } from "@/lib/overtimePayable";
 import { buildPayrollAbsenceDays } from "@/lib/scheduledAbsence";
 import { applyAbsenceDays } from "@/lib/payrollDays";
 import { computeEmployeeMedicalSubsidy } from "@/lib/medicalSubsidyPayroll";
@@ -1153,70 +1154,18 @@ export default function PayrollManagement() {
         throw new Error(`Descanso médico de ${medicalEmployeeLabel} | ${medicalPeriodLabel} | Fechas de descanso registradas: ${medicalPeriodDatesLabel}. ${medical.messages.join(" ")}${conflictingMarks.length ? ` Marcaciones en días de descanso médico: ${conflictingMarks.join("; ")}. Revise la asistencia y el descanso aprobado de esas fechas.` : ""}`);
       }
       const medicalPeriodDates = new Set(medical.snapshot?.days?.map(d => d.date) || []);
-
-      // Horas extras y nocturnas calculadas desde los registros de asistencia del periodo.
-      // horas_nocturnas: los registros de asistencia aún no cuentan con un campo dedicado,
-      // por lo que se conserva en 0 hasta que exista una fuente de datos válida para calcularlas.
-      // DESTINO POR JORNADA: solo se suman las HE con destino "pago" y autorizadas
-      // (overtime_authorized=true). Las HE con destino "compensacion" se excluyen del
-      // pago y de las bases de cálculo, conservando su saldo para compensar tardanzas.
-      // Seleccionar "pago" NO autoriza automáticamente las horas.
-      const otPayableRecords = empAttendance.filter(record =>
-        (record.overtime_destination || "pago") === "pago" && record.overtime_authorized === true &&
-        authorizedOvertimeIds.has(record.id)
-      );
-      // Horas extras efectivas: si un registro tiene compensación de tardanza activa,
-      // los minutos compensados se descuentan de las HE (primero 25%, luego 35%)
-      // para evitar doble contabilización.
-      const overtimeHours25Auto = otPayableRecords.reduce((sum, record) => {
-        const ot25 = Number(record.overtime_hours_25 || 0);
-        if (!enableTardinessCompensation || record.tardiness_compensation_status !== "Activa") return sum + ot25;
-        const compHours = (record.tardiness_compensation_minutes || 0) / 60;
-        return sum + Math.max(0, ot25 - Math.min(ot25, compHours));
-      }, 0);
-      const overtimeHours35Auto = otPayableRecords.reduce((sum, record) => {
-        const ot25 = Number(record.overtime_hours_25 || 0);
-        const ot35 = Number(record.overtime_hours_35 || 0);
-        if (!enableTardinessCompensation || record.tardiness_compensation_status !== "Activa") return sum + ot35;
-        const compHours = (record.tardiness_compensation_minutes || 0) / 60;
-        const deduct25 = Math.min(ot25, compHours);
-        const remainingComp = compHours - deduct25;
-        return sum + Math.max(0, ot35 - Math.min(ot35, remainingComp));
-      }, 0);
-      const overtimeHours100Auto = otPayableRecords.reduce((sum, record) => {
-        const ot25 = Number(record.overtime_hours_25 || 0);
-        const ot35 = Number(record.overtime_hours_35 || 0);
-        const ot100 = Number(record.overtime_hours_100 || 0);
-        if (!enableTardinessCompensation || record.tardiness_compensation_status !== "Activa") return sum + ot100;
-        const compHours = (record.tardiness_compensation_minutes || 0) / 60;
-        const deduct25 = Math.min(ot25, compHours);
-        const deduct35 = Math.min(ot35, compHours - deduct25);
-        return sum + Math.max(0, ot100 - Math.min(ot100, compHours - deduct25 - deduct35));
-      }, 0);
-      // Horas extras manuales (panel de asistencia): solo las activas con destino
-      // "pago". El destino de la jornada es independiente y NO se exige que sea
-      // "pago" (las manuales son adicionales y la jornada conserva su tratamiento).
-      // Las de destino "compensacion" no se pagan ni suman al saldo. Se conserva el
-      // requisito de HE autorizadas de la jornada.
-      const journeyById = new Map((empAttendance || []).map(r => [r.id, r]));
-      const empManualOT = (manualOvertimeRecords || []).filter(r => {
-        if (r.employee_id !== emp.id) return false;
-        if (r.status !== "Activo") return false;
-        if ((r.overtime_destination || "pago") !== "pago") return false;
-        if (!authorizedOvertimeIds.has(r.attendance_record_id)) return false;
-        const journey = journeyById.get(r.attendance_record_id);
-        return journey?.overtime_authorized === true && journey.status !== "Vacaciones";
+      // La elegibilidad de pago se resuelve en el backend local, incluyendo
+      // horario vigente y excepciones aprobadas para la jornada.
+      const overtimePayable = sumPayableOvertime({
+        attendanceRecords: empAttendance,
+        manualRecords: (manualOvertimeRecords || []).filter(r => r.employee_id === emp.id),
+        isJourneyAuthorized: record => record.overtime_authorized === true &&
+          record.status !== "Vacaciones" && authorizedOvertimeIds.has(record.id),
+        enableCompensation: enableTardinessCompensation,
       });
-
-      const manualOT25 = empManualOT.reduce((sum, r) =>
-        sum + (r.overtime_hours_25 || 0) + (r.overtime_minutes_25 || 0) / 60, 0);
-      const manualOT35 = empManualOT.reduce((sum, r) =>
-        sum + (r.overtime_hours_35 || 0) + (r.overtime_minutes_35 || 0) / 60, 0);
-      const manualOT100 = empManualOT.reduce((sum, r) =>
-        sum + (r.overtime_hours_100 || 0) + (r.overtime_minutes_100 || 0) / 60, 0);
-      const overtimeHours25 = roundMoney(overtimeHours25Auto + manualOT25);
-      const overtimeHours35 = roundMoney(overtimeHours35Auto + manualOT35);
-      const overtimeHours100 = roundMoney(overtimeHours100Auto + manualOT100);
+      const overtimeHours25 = roundMoney(overtimePayable.hours25);
+      const overtimeHours35 = roundMoney(overtimePayable.hours35);
+      const overtimeHours100 = roundMoney(overtimePayable.hours100);
       const nightHours = empAttendance.reduce(
         (sum, record) => sum + Number(record.horas_nocturnas ?? record.night_hours ?? 0), 0
       );

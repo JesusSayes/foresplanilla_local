@@ -166,3 +166,20 @@ test('API impide guardar pendientes, duplicar subsidios o reemplazar boletas mé
   db.payslip.findMany = async () => [{ ...slip, id: 'old', status: 'Calculada' }];
   await validateMedicalPayroll(db, [slip], { replace: true });
 });
+
+for (const [count, expected] of [[2, 300], [20, 300], [21, 290]]) {
+  test(`movilidad en calculador real con ${count} días de descanso médico`, () => {
+    const medical = snapshot(incidents('2026-04-01', count));
+    const calculator = new PayrollCalculator({ transport_cost: 300, food_cost: 300 }, 4, 2026);
+    const context = calculator.buildContext({ worked_days: 30 - count }, 1130, { medical_subsidy: medical });
+    assert.equal(calculator.evaluateFormula('transport_cost / 30 * worked_days', context), expected);
+    assert.equal(calculator.evaluateFormula('food_cost / 30 * worked_days', context), (30 - count) * 10);
+  });
+}
+test('movilidad conserva otras ausencias y cómputo anual previo', () => {
+  const medical = snapshot([...incidents('2026-02-01', 19), ...incidents('2026-04-01', 2)]);
+  const calculator = new PayrollCalculator({ transport_cost: 300 }, 4, 2026);
+  const context = calculator.buildContext({ worked_days: 27 }, 1130, { medical_subsidy: medical });
+  assert.equal(calculator.evaluateFormula('transport_cost / 30 * worked_days', context), 280);
+  assert.equal(calculator.evaluateFormula('worked_days', { worked_days: 0 }), 0);
+});

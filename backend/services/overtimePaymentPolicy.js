@@ -58,8 +58,11 @@ export async function validateOvertimePaymentPolicy(db, payslips) {
               AND a.employee_id = m.employee_id
               AND a.overtime_authorized = true AND COALESCE(a.status, '') <> 'Vacaciones')
         FOR SHARE OF m`, payslip.employee_id, month, year, payslip.payroll_type || 'Mensual');
-    const payable = [...records.filter(r => authorizedIds.has(r.id)),
-      ...manual.filter(r => authorizedIds.has(r.attendance_record_id))];
+    const payableManual = manual.filter(r => authorizedIds.has(r.attendance_record_id));
+    const manualJourneyIds = new Set(payableManual.map(r => r.attendance_record_id));
+    // El registro manual reemplaza las HE detectadas de la misma jornada.
+    const payable = [...records.filter(r => authorizedIds.has(r.id) && !manualJourneyIds.has(r.id)),
+      ...payableManual];
     const allowed = rate => payable.reduce((sum, r) => sum + Number(r[`overtime_hours_${rate}`] || 0) + Number(r[`overtime_minutes_${rate}`] || 0) / 60, 0);
     const h25 = allowed(25), h35 = allowed(35), h100 = allowed(100);
     if (Number(payslip.overtime_hours_25 || 0) > h25 + 0.011 ||

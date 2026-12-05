@@ -130,8 +130,9 @@ for (const failInsert of [false, true]) test(`reemplazo de HE es atómico; falla
 for (const [name, destination, authorized, confirmed, status, expected] of [
   ['adicionales pagables sobre compensación', 'compensacion', true, true, 'Completo', 201],
   ['sin confirmación', 'compensacion', true, false, 'Completo', 400],
-  ['sin autorización', 'compensacion', false, true, 'Completo', 400],
+  ['pendiente de autorización', 'compensacion', false, true, 'Completo', 201],
   ['vacaciones', 'compensacion', true, true, 'Vacaciones', 400],
+  ['pago pendiente de autorización', 'pago', false, false, 'Completo', 201],
   ['jornada de pago existente', 'pago', true, false, 'Completo', 201],
 ]) test(`HE manuales: ${name}`, async t => {
   let inserted = false;

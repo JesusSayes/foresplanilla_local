@@ -127,12 +127,17 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
     journeyIssues.push(
       `Hay ${journeyRecords.length} registros de asistencia para el ${journeyDate}: seleccione la jornada correcta.`
     );
-
-  } else if (destination === "pago" && journey?.overtime_authorized !== true) {
-    journeyIssues.push(
-      "La jornada no está autorizada para pago: revise la autorización y el destino de la jornada antes de guardar."
-    );
   }
+
+  // Registrar horas y autorizarlas son pasos distintos: se pueden registrar horas con
+  // destino "Pago" en una jornada aún no autorizada. Quedan como HE sin autorizar y no
+  // se pagan hasta que la jornada se autorice (no se autoriza al elegir "Pago").
+  const pendingAuthorization = destination === "pago" && !journeyAuthorized;
+  // Horas detectadas automáticamente en la jornada seleccionada: el registro manual
+  // documenta la jornada y reemplaza ese importe en la planilla (no se suman dos veces).
+  const journeyAutoHours = journey
+    ? Number(journey.overtime_hours_25 || 0) + Number(journey.overtime_hours_35 || 0) + Number(journey.overtime_hours_100 || 0)
+    : 0;
 
   const activeRecords = existingRecords.filter(r => r.status === "Activo");
 
@@ -364,6 +369,11 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
                   </Badge>
                 </div>
               </div>
+              {journeyAutoHours > 0 && destination === "pago" && journey.overtime_destination !== "compensacion" && (
+                <p className="mt-2 text-xs text-slate-600">
+                  La jornada ya tiene {formatHM(journeyAutoHours)} de horas extras detectadas: el registro manual documenta la jornada y reemplaza ese importe en la planilla (no se suman dos veces).
+                </p>
+              )}
             </div>
           )}
           {journeyRecords.length > 1 && (
@@ -399,7 +409,7 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
             <div className="p-3 bg-green-50 border border-green-200 rounded-lg flex items-center gap-2">
               <Clock className="w-4 h-4 text-green-600 shrink-0" />
               <p className="text-sm text-green-700">
-                Período abierto. Las horas manuales se sumarán al cálculo de la planilla {payrollType}.
+                Período abierto. Las horas manuales con destino Pago se incluirán en la planilla {payrollType} cuando tengan autorización vigente.
               </p>
             </div>
           )}
@@ -416,6 +426,16 @@ export default function ManualOvertimeModal({ employee, defaultMonth, defaultYea
                   ))}
                 </ul>
               </div>
+            </div>
+          )}
+
+          {/* Aviso: registrar horas no es autorizarlas */}
+          {pendingAuthorization && journeyIssues.length === 0 && (
+            <div className="p-3 bg-amber-50 border border-amber-300 rounded-lg flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <p className="text-xs text-amber-800">
+                La jornada del <strong>{journeyDate}</strong> aún no está autorizada para pago. Puede registrar las horas: quedan como <strong>HE sin autorizar</strong> y no se pagarán en la planilla hasta que autorice la jornada en <strong>Asistencia → Horas Extras → pestaña Pendientes → Aceptar HE</strong> conforme a los permisos y controles vigentes. Elegir “Pago” no autoriza las horas.
+              </p>
             </div>
           )}
 

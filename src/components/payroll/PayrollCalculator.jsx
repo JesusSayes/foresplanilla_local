@@ -14,6 +14,7 @@ import {
 import { computePrevisionalVariables } from "@/lib/previsionalBase";
 import { isAfpInsuranceExemptByAge } from "@/lib/afpInsuranceAge";
 import { isEssaludContribution, essaludBase } from "@/lib/essaludContribution";
+import { movilidadRemunerableDays } from "@/lib/movilidadDays";
 
 // Catálogo de lógicas del sistema disponibles
 export const SYSTEM_LOGIC_TYPES = {
@@ -86,6 +87,7 @@ export class PayrollCalculator {
         base_salary: context.base_salary || 0,
         quincenal_amount: context.quincenal_amount || 0,
         worked_days: context.worked_days ?? 30,
+        movilidad_days: context.movilidad_days ?? (context.worked_days ?? 30),
         regular_hours: context.regular_hours || 0,
         overtime_hours: context.overtime_hours || 0,
         rmv: context.rmv || 1130,
@@ -106,6 +108,15 @@ export class PayrollCalculator {
         descuentos_asistencia: context.descuentos_asistencia || 0,
         remuneracion_afecta: context.remuneracion_afecta || 0,
       };
+
+      // Movilidad: los días de descanso médico dentro de los primeros 20 del año no
+      // reducen el importe; solo los días excedentes (subsidiados) lo hacen. La fórmula
+      // de movilidad (la que usa el costo de movilidad) toma movilidad_days en lugar de
+      // worked_days. Actividad y alimentación conservan worked_days sin cambios.
+      const formulaText = String(formula || "");
+      if (/\btransport_cost\b/.test(formulaText) && /\bworked_days\b/.test(formulaText)) {
+        variables.worked_days = variables.movilidad_days;
+      }
 
       // Reemplazar variables en la fórmula (con límites de palabra para evitar sustituciones parciales)
       let evaluatedFormula = formula;
@@ -634,6 +645,21 @@ export class PayrollCalculator {
     const regularHours = attendanceData?.regular_hours || 0;
     const overtimeHours = attendanceData?.overtime_hours || 0;
 
+    // Días que remuneran la movilidad: los días trabajados del período más los días
+    // de descanso médico que asume el empleador (primeros 20 del año). Los días
+    // subsidiados (los que exceden el límite) sí reducen la movilidad. El importe
+    // diario sale del costo de movilidad del trabajador (transport_cost), nunca de
+    // un importe fijo escrito aquí.
+    const employerMedicalDays = Math.max(0, Number(extraContext.medical_subsidy?.employer_days) || 0);
+    const attendedDays = Number(attendanceData?.worked_days);
+    const movilidadDays = Math.min(
+      30,
+      movilidadRemunerableDays({
+        workedDays: Number.isFinite(attendedDays) ? attendedDays : workedDays,
+        employerDays: employerMedicalDays,
+      })
+    );
+
     // quincenal_amount: monto del adelanto = base_salary * porcentaje quincenal
     // Disponible como variable en fórmulas dinámicas
     const quincenalAmount = this.payrollType === "Quincenal"
@@ -647,6 +673,7 @@ export class PayrollCalculator {
       base_salary: baseSalary,            // Siempre el salario del contrato
       quincenal_amount: quincenalAmount,  // base_salary * % quincenal (útil en fórmulas)
       worked_days: workedDays,
+      movilidad_days: movilidadDays,
       regular_hours: regularHours,
       overtime_hours: overtimeHours,
       rmv: rmvAmount || 1130,

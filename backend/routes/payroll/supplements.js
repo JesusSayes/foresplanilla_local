@@ -121,7 +121,7 @@ for (const name of Object.keys(schemas)) {
         if (data.overtime_destination === 'pago' && record.overtime_destination === 'compensacion' && additional_hours_confirmed !== true) {
           throw badRequest('Confirme que las horas manuales son adicionales y no se utilizan para compensación');
         }
-        if (data.overtime_destination === 'pago' && record.overtime_authorized !== true) throw badRequest('La jornada no tiene HE autorizadas para pago');
+        // Registrar no autoriza el pago; la política de boletas revalida la jornada.
         data.attendance_record_id = record.id;
         if (data.replaces_record_id) {
           if (!permissions.HorasExtrasManual.update.some(permission => hasPermission(req.access, permission))) throw Object.assign(new Error("No tiene permiso para corregir horas manuales"), { status: 403 });
